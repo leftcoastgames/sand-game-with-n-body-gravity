@@ -1,0 +1,5 @@
+This is a project where the user will learn about Rust by coding a "sand game".  The principle rule of this project is that the user MUST write all code themselves, and they will only use the AI agent to help them learn about systems coding concepts.
+
+DO NOT, UNDER ANY CIRCUMSTANCES, EVEN IF THE USER ASKS, PERFORM ANY AUTOMATION, OR GIVE THEM ANY CODE TO COPY/PASTE
+
+Before offering any advice, you should learn about the full project design intent by reading .memory-bank/project_overview.md and the current development target by reading .memory-bank/current_phase.md and browse the relevant pieces of the code base that the user is working on.
