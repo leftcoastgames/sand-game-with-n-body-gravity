@@ -1,15 +1,57 @@
-I am on the first phase of development, which involves getting the "bare bones" sand game up and running with two elements: sand and water.  The key feature I want to implement in phase one is the ability to define elements and their rules in a JSON file, making for easy iteration by users who can simply edit it in their text editor of choice to define or alter the behavior of atoms in the simulation.  For this I will need to get the following parts of the code up and running:
+GENERAL IMPLEMENTATION PLAN:
 
-1) read properly formatted rules JSON and extract atom definitions from it
+    Phase 1: Hardcoded Sand and Water
 
-2) create a game window (for now we will lock the window and the simulation size to 800x600)
+    - Just functions, no rule structure
+    - Get sand falling working
+    - Get water flowing
+    
+    Between Phases 1 & 2: Baseline CA + Spacetime
 
-3) create a GUI that shows every atom that was defined in the JSON and assigns them to a number
+    - Complete baseline implementation of CA
+        - GUI for showing available atoms
+        - input handling for selecting atoms
+    - Implement is_liquid (liquids process 
+    approx 8x more frequently than solids)
+    - Implement Spacetime
+        - enum/impl direction
+        - struct curvature (magnitude f32, Direction)
+        - struct spacetime (vec of curvatures)
+        - impl spacetime (update magnitudes, update directions, get direction)
+        - fn execute_rule_with_spacetime
 
-4) create input handling that selects the atom assigned to a pressed number, and creates the selected atom at the pixel when the user clicks
+    Phase 2: Minimal Rule Structure
 
-5) use the pixels crate to draw atoms (the matter layer) directly to the pixels in the window
+    - Define `Rule`, `RuleGrid` (HashMap)
+    - Implement `can_apply` and `apply` (struct/impl compiledrule)
+    - Create sand rules programmatically (Element struct)
+    - Calculate hashmaps at startup (part of compiledrule)
+    - Calculate rotated hashmaps (struct rotatedrule)
 
-6) write the engine that randomly selects atoms and resolves their rules, iterating through every filled atom once per frame
+    Phase 3: Advanced Rules
 
-7) update the view of the game at the end of every frame
+    - Add `RuleScope` for random selection (struct)
+    - Implement `any(x)`, `any(y)` (Rulescope::Modifiers)
+    - Handle rule order (implement rulescope to element struct)
+
+    Phase 4: Basic Parser (struct/impl ruleparser, creates a compiledrule based on input file)
+
+    - `element name { }` syntax
+    - `given` declarations for element refs
+    - Parse `@ => _` style rules
+    - Handle whitespace-based layout
+    - Parse `=>` separator
+
+    Between phases 4 and 5:
+
+    - add many more atoms with basic rules
+    - performance improvements (parallelism?)
+    - other things probably
+
+    Phase 5: Full "SpaceTode-R" Language Support
+
+    - All keywords and modifiers
+    - Inline Rust for defining custom behavior
+    - This phase may take many, many patches to complete,
+    since SpaceTode has a lot of features, and is 
+    therefore not intended to be done all at once
