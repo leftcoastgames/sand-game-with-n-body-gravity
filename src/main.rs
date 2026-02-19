@@ -1,27 +1,21 @@
-use std::time::{SystemTime, UNIX_EPOCH};
+// external crates
 use pixels::{Pixels, SurfaceTexture};
-use winit::dpi::LogicalSize;
+
+use winit::dpi::{LogicalSize, PhysicalPosition};
 use winit::event::{Event, ElementState, WindowEvent};
 use winit::event_loop::EventLoop;
 use winit::keyboard::KeyCode;
 use winit::window::WindowBuilder;
-use winit::dpi::PhysicalPosition;
 
-// TODO: make this configurable
-// ALSO: seperate window size from simulation size
-const WIDTH: u32 = 800;
-const HEIGHT: u32 = 600;
+// modules
+mod constants;
+use crate::constants::{HEIGHT,WIDTH};
 
-// create Atom enum
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    enum Atom {
-        Empty,
-        Sand,
-        Water,
-        EastWater,
-        WestWater,
-        Void,
-    }
+mod simulation;
+use crate::simulation::{Atom,draw_selected_atom,match_simulation};
+
+mod utilities;
+use crate::utilities::{get_pixel_index,get_random_fast_cell,get_random_filled_cell,get_sim_index};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // track the mouse position and click state
@@ -81,7 +75,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut filled_indices: Vec<usize> = Vec::new();
     let mut cell_to_vec_index: Vec<Option<usize>> = vec![None; ((WIDTH + 2) * (HEIGHT + 2)) as usize];
 
-    // these register atoms that I want to move FAST, like flowing liquids.  Fast atoms get extra passes per frame.
+    // these register atoms that I want to move FAST, like flowing liquids.  Fast atoms get extra passes per frame.  They use almost identical functions to the regular filled indices.
     let mut filled_indices_fast: Vec<usize> = Vec::new();
     let mut cell_to_vec_index_fast: Vec<Option<usize>> = vec![None; ((WIDTH + 2) * (HEIGHT + 2)) as usize];
 
@@ -155,145 +149,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Ok(())
 }
 
-fn draw_selected_atom(position: &PhysicalPosition<f64>, simulation: &mut Vec<Atom>, cell_to_vec_index: &mut Vec<Option<usize>>, filled_indices: &mut Vec<usize>, selected_atom: &Atom) {    
-    // get mouse position
-    let x = position.x.round();
-    let y = position.y.round();
-
-    // check bounds
-    if x >= 0.0 && y >= 0.0 && x < WIDTH as f64 && y < HEIGHT as f64 {
-        // check that cell is empty
-        let sim_index = get_sim_index(x as u32, y as u32);
-        if !is_filled(sim_index, cell_to_vec_index) {
-            // create selected atom
-            simulation[sim_index] = *selected_atom;
-            mark_filled_cell(sim_index, filled_indices, cell_to_vec_index);
-        }
-    }
-}
-
-/*
-    these two helper functions make it easier to use x and y coordinates to manipulate the cells.  Just pass in the same x and y coordinates to each of these functions and you'll get the correct index for the flat Vec<Atom>/Vec<u8> for the simulation or the pixel_data, respectively.  The pattern looks like this:
-    for y in 0..HEIGHT {
-        for x in 0..WIDTH {
-            let index = get_sim_index(x, y)
-            (your code here, using index)
-        }
-    }
-*/
-fn get_sim_index(x: u32, y: u32) -> usize {
-    ((y + 1) * (WIDTH + 2) + (x + 1)) as usize
-}
-
-fn get_pixel_index(x: u32, y: u32) -> usize {
-    ((y * WIDTH + x) * 4) as usize
-}
-
-// mark empty cell as filled
-fn mark_filled_cell(sim_index: usize, filled_indices: &mut Vec<usize>, cell_to_vec_index: &mut Vec<Option<usize>>) {
-    // don't add if already filled
-    if cell_to_vec_index[sim_index].is_some() {
-        return;
-    }
-    
-    // add to filled_indices and record position
-    cell_to_vec_index[sim_index] = Some(filled_indices.len());
-    filled_indices.push(sim_index);
-}
-
-// mark filled cell as empty
-fn mark_empty_cell(sim_index: usize, filled_indices: &mut Vec<usize>, cell_to_vec_index: &mut Vec<Option<usize>>) {
-    // get position in filled_indices, skip operation if already empty
-    let index = match cell_to_vec_index[sim_index] {
-        Some(x) => x,
-        None => return,
-    };
-    
-    // remove using swap_remove
-    filled_indices.swap_remove(index);
-    cell_to_vec_index[sim_index] = None;
-    
-    // update the cell that got swapped in
-    if index < filled_indices.len() {
-        let swapped_sim_index = filled_indices[index];
-        cell_to_vec_index[swapped_sim_index] = Some(index);
-    }
-}
-
-// move a filled cell in the vec index
-fn move_filled_cell(from: usize, to: usize, filled_indices: &mut Vec<usize>, cell_to_vec_index: &mut Vec<Option<usize>>) {
-    mark_empty_cell(from, filled_indices, cell_to_vec_index);
-    mark_filled_cell(to, filled_indices, cell_to_vec_index);
-}
-
-// add a cell to fast list
-fn mark_fast_cell(sim_index: usize, filled_indices_fast: &mut Vec<usize>, cell_to_vec_index_fast: &mut Vec<Option<usize>>) {
-    // don't add if already fast
-    if cell_to_vec_index_fast[sim_index].is_some() {
-        return;
-    }
-    
-    // add to filled_indices_fast and record position
-    cell_to_vec_index_fast[sim_index] = Some(filled_indices_fast.len());
-    filled_indices_fast.push(sim_index);
-}
-
-// remove cell from fast list
-fn remove_fast_cell(sim_index: usize, filled_indices_fast: &mut Vec<usize>, cell_to_vec_index_fast: &mut Vec<Option<usize>>) {
-    // get position in filled_indices_fast, skip operation if already empty
-    let index = match cell_to_vec_index_fast[sim_index] {
-        Some(x) => x,
-        None => return,
-    };
-    
-    // remove using swap_remove
-    filled_indices_fast.swap_remove(index);
-    cell_to_vec_index_fast[sim_index] = None;
-    
-    // update the cell that got swapped in
-    if index < filled_indices_fast.len() {
-        let swapped_sim_index = filled_indices_fast[index];
-        cell_to_vec_index_fast[swapped_sim_index] = Some(index);
-    }
-}
-
-// swap a fast cell in the vec index
-fn move_fast_cell(from: usize, to: usize, filled_indices_fast: &mut Vec<usize>, cell_to_vec_index_fast: &mut Vec<Option<usize>>) {
-    remove_fast_cell(from, filled_indices_fast, cell_to_vec_index_fast);
-    mark_fast_cell(to, filled_indices_fast, cell_to_vec_index_fast);
-}
-
-// get a random filled cell
-fn get_random_filled_cell(filled_indices: &Vec<usize>) -> Option<usize> {
-    if filled_indices.is_empty() {
-        return None;
-    }
-    
-    // time based random number generation and index generation
-    let random_number = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().subsec_nanos();
-    let random_filled_index = (random_number as usize) % filled_indices.len();
-    
-    Some(filled_indices[random_filled_index])
-}
-
-// get a random fast cell
-fn get_random_fast_cell(filled_indices_fast: &mut Vec<usize>) -> Option<usize> {
-    if filled_indices_fast.is_empty() {
-        return None;
-    }
-    
-    // time based random number generation and index generation
-    let random_number = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().subsec_nanos();
-    let random_fast_index = (random_number as usize) % filled_indices_fast.len();
-    
-    Some(filled_indices_fast[random_fast_index])
-}
-
-// check if a cell is filled
-fn is_filled(sim_index: usize, cell_to_vec_index: &Vec<Option<usize>>) -> bool {
-    cell_to_vec_index[sim_index].is_some()
-}
-
 // updates pixel buffer with simulation view
 fn update_pixels(simulation: &mut Vec<Atom>, pixel_data: &mut Vec<u8>) {
     for y in 0..HEIGHT {
@@ -349,218 +204,9 @@ fn update_state(simulation: &mut Vec<Atom>, filled_indices: &mut Vec<usize>, cel
         }
     }
 
-    for _iteration in 0..(filled_indices_fast.len() * 2) {
+    for _iteration in 0..(filled_indices_fast.len() * 3) {
         if let Some(index) = get_random_fast_cell(filled_indices_fast) {
             match_simulation(index, simulation, filled_indices, cell_to_vec_index, filled_indices_fast, cell_to_vec_index_fast);
         }
     }
-}
-
-fn match_simulation(index: usize, simulation: &mut Vec<Atom>, filled_indices: &mut Vec<usize>, cell_to_vec_index: &mut Vec<Option<usize>>, filled_indices_fast: &mut Vec<usize>, cell_to_vec_index_fast: &mut Vec<Option<usize>>) {
-            match simulation[index] {
-                Atom::Sand => {
-                    // rule 1: check directly below, swap if empty
-                    if simulation[index_s(index)] == Atom::Empty {
-                        simulation[index] = Atom::Empty;
-                        simulation[index_s(index)] = Atom::Sand;
-                        move_filled_cell(index, index_s(index), filled_indices, cell_to_vec_index)
-
-                    // rules 2 and 3: check diagonally below, swap if empty
-                    } else if simulation[index_sw(index)] == Atom::Empty {
-                        simulation[index] = Atom::Empty;
-                        simulation[index_sw(index)] = Atom::Sand;
-                        move_filled_cell(index, index_sw(index), filled_indices, cell_to_vec_index)
-                        
-                    } else if simulation[index_se(index)] == Atom::Empty {
-                        simulation[index] = Atom::Empty;
-                        simulation[index_se(index)] = Atom::Sand;
-                        move_filled_cell(index, index_se(index), filled_indices, cell_to_vec_index)
-
-                    // rule 4: check if water below, swap
-                    } else if simulation[index_s(index)] == Atom::Water {
-                        simulation[index] = Atom::Water;
-                        simulation[index_s(index)] = Atom::Sand;
-
-                    // rules 5 & 6: check if water diagonally below, swap
-                    } else if simulation[index_sw(index)] == Atom::Water {
-                        simulation[index] = Atom::Water;
-                        simulation[index_sw(index)] = Atom::Sand;
-                        
-                    } else if simulation[index_se(index)] == Atom::Water {
-                        simulation[index] = Atom::Water;
-                        simulation[index_se(index)] = Atom::Sand;
-                    }
-                }
-                Atom::Water => {
-                    // rule 1: check directly below, swap if empty
-                    if simulation[index_s(index)] == Atom::Empty {
-                        simulation[index] = Atom::Empty;
-                        simulation[index_s(index)] = Atom::Water;
-                        move_filled_cell(index, index_s(index), filled_indices, cell_to_vec_index)
-
-                    // rules 2 and 3: check diagonally below, swap if empty
-                    } else if simulation[index_sw(index)] == Atom::Empty {
-                        simulation[index] = Atom::Empty;
-                        simulation[index_sw(index)] = Atom::WestWater;
-                        move_filled_cell(index, index_sw(index), filled_indices, cell_to_vec_index);
-                        mark_fast_cell(index_sw(index), filled_indices_fast, cell_to_vec_index_fast);
-                        
-                    } else if simulation[index_se(index)] == Atom::Empty {
-                        simulation[index] = Atom::Empty;
-                        simulation[index_se(index)] = Atom::EastWater;
-                        move_filled_cell(index, index_se(index), filled_indices, cell_to_vec_index);
-                        mark_fast_cell(index_se(index), filled_indices_fast, cell_to_vec_index_fast);
-
-                    // rules 8 & 9: check the sides, move if empty
-                    } else if simulation[index_w(index)] == Atom::Empty {
-                        simulation[index] = Atom::Empty;
-                        simulation[index_w(index)] = Atom::WestWater;
-                        move_filled_cell(index, index_w(index), filled_indices, cell_to_vec_index);
-                        mark_fast_cell(index_w(index), filled_indices_fast, cell_to_vec_index_fast);
-                        
-                    } else if simulation[index_e(index)] == Atom::Empty {
-                        simulation[index] = Atom::Empty;
-                        simulation[index_e(index)] = Atom::EastWater;
-                        move_filled_cell(index, index_e(index), filled_indices, cell_to_vec_index);
-                        mark_fast_cell(index_e(index), filled_indices_fast, cell_to_vec_index_fast);
-                    }
-                }
-                Atom::WestWater => {
-                    // rule 1: check directly below, swap if empty
-                    if simulation[index_s(index)] == Atom::Empty {
-                        simulation[index] = Atom::Empty;
-                        simulation[index_s(index)] = Atom::Water;
-                        move_filled_cell(index, index_s(index), filled_indices, cell_to_vec_index);
-                        remove_fast_cell(index, filled_indices_fast, cell_to_vec_index_fast);
-
-                    // rules 2: check diagonally below, swap if empty
-                    } else if simulation[index_sw(index)] == Atom::Empty {
-                        simulation[index] = Atom::Empty;
-                        simulation[index_sw(index)] = Atom::WestWater;
-                        move_filled_cell(index, index_sw(index), filled_indices, cell_to_vec_index);
-                        move_fast_cell(index, index_sw(index), filled_indices_fast, cell_to_vec_index_fast);
-
-                    // rule 3: check the far far far side, move if empty
-                    } else if simulation[index_w(index_w(index_w(index_w(index))))] == Atom::Empty && simulation[index_w(index_w(index_w(index)))] == Atom::Empty && simulation[index_w(index_w(index))] == Atom::Empty && simulation[index_w(index)] == Atom::Empty {
-                        simulation[index] = Atom::Empty;
-                        simulation[index_w(index_w(index_w(index_w(index))))] = Atom::WestWater;
-                        move_filled_cell(index, index_w(index_w(index_w(index_w(index)))), filled_indices, cell_to_vec_index);
-                        move_fast_cell(index, index_w(index_w(index_w(index_w(index)))), filled_indices_fast, cell_to_vec_index_fast);
-
-                    // rule 4: check the far far side, move if empty
-                    } else if simulation[index_w(index_w(index_w(index)))] == Atom::Empty && simulation[index_w(index_w(index))] == Atom::Empty && simulation[index_w(index)] == Atom::Empty {
-                        simulation[index] = Atom::Empty;
-                        simulation[index_w(index_w(index_w(index)))] = Atom::WestWater;
-                        move_filled_cell(index, index_w(index_w(index_w(index))), filled_indices, cell_to_vec_index);
-                        move_fast_cell(index, index_w(index_w(index_w(index))), filled_indices_fast, cell_to_vec_index_fast);
-
-                    // rule 5: check the far side, move if empty
-                    } else if simulation[index_w(index_w(index))] == Atom::Empty&& simulation[index_w(index)] == Atom::Empty {
-                        simulation[index] = Atom::Empty;
-                        simulation[index_w(index_w(index))] = Atom::WestWater;
-                        move_filled_cell(index, index_w(index_w(index)), filled_indices, cell_to_vec_index);
-                        move_fast_cell(index, index_w(index_w(index)), filled_indices_fast, cell_to_vec_index_fast);
-
-                    // rule 6: check the side, move if empty
-                    } else if simulation[index_w(index)] == Atom::Empty {
-                        simulation[index] = Atom::Empty;
-                        simulation[index_w(index)] = Atom::WestWater;
-                        move_filled_cell(index, index_w(index), filled_indices, cell_to_vec_index);
-                        move_fast_cell(index, index_w(index), filled_indices_fast, cell_to_vec_index_fast);
-
-                    // if no match found, become regular water
-                    } else {
-                        simulation[index] = Atom::Water;
-                        remove_fast_cell(index, filled_indices_fast, cell_to_vec_index_fast);
-                    }
-                }
-                Atom::EastWater => {
-                    // rule 1: check directly below, swap if empty
-                    if simulation[index_s(index)] == Atom::Empty {
-                        simulation[index] = Atom::Empty;
-                        simulation[index_s(index)] = Atom::Water;
-                        move_filled_cell(index, index_s(index), filled_indices, cell_to_vec_index);
-                        remove_fast_cell(index, filled_indices_fast, cell_to_vec_index_fast);
-
-                    // rule 2: check diagonally below, swap if empty                        
-                    } else if simulation[index_se(index)] == Atom::Empty {
-                        simulation[index] = Atom::Empty;
-                        simulation[index_se(index)] = Atom::EastWater;
-                        move_filled_cell(index, index_se(index), filled_indices, cell_to_vec_index);
-                        move_fast_cell(index, index_se(index), filled_indices_fast, cell_to_vec_index_fast);
-
-                    // rule 3: check the  far far side, move if empty                        
-                    } else if simulation[index_e(index_e(index_e(index_e(index))))] == Atom::Empty && simulation[index_e(index_e(index_e(index)))] == Atom::Empty && simulation[index_e(index_e(index))] == Atom::Empty && simulation[index_e(index)] == Atom::Empty {
-                        simulation[index] = Atom::Empty;
-                        simulation[index_e(index_e(index_e(index_e(index))))] = Atom::EastWater;
-                        move_filled_cell(index, index_e(index_e(index_e(index_e(index)))), filled_indices, cell_to_vec_index);
-                        move_fast_cell(index, index_e(index_e(index_e(index_e(index)))), filled_indices_fast, cell_to_vec_index_fast);
-
-                    // rule 4: check the far far side, move if empty                        
-                    } else if simulation[index_e(index_e(index_e(index)))] == Atom::Empty && simulation[index_e(index_e(index))] == Atom::Empty && simulation[index_e(index)] == Atom::Empty {
-                        simulation[index] = Atom::Empty;
-                        simulation[index_e(index_e(index_e(index)))] = Atom::EastWater;
-                        move_filled_cell(index, index_e(index_e(index_e(index))), filled_indices, cell_to_vec_index);
-                        move_fast_cell(index, index_e(index_e(index_e(index))), filled_indices_fast, cell_to_vec_index_fast);
-
-                    // rule 5: check the far sides, move if empty                        
-                    } else if simulation[index_e(index_e(index))] == Atom::Empty && simulation[index_e(index)] == Atom::Empty {
-                        simulation[index] = Atom::Empty;
-                        simulation[index_e(index_e(index))] = Atom::EastWater;
-                        move_filled_cell(index, index_e(index_e(index)), filled_indices, cell_to_vec_index);
-                        move_fast_cell(index, index_e(index_e(index)), filled_indices_fast, cell_to_vec_index_fast);
-
-                    // rule 6: check the sides, move if empty
-                    } else if simulation[index_e(index)] == Atom::Empty {
-                        simulation[index] = Atom::Empty;
-                        simulation[index_e(index)] = Atom::EastWater;
-                        move_filled_cell(index, index_e(index), filled_indices, cell_to_vec_index);
-                        move_fast_cell(index, index_e(index), filled_indices_fast, cell_to_vec_index_fast);
-                    
-                    // if no match found, become regular water
-                    } else {
-                        simulation[index] = Atom::Water;
-                        remove_fast_cell(index, filled_indices_fast, cell_to_vec_index_fast);
-                    }
-                }
-                _ => {
-                    println!("Attempted to update state on invalid target.")
-                }
-            }
-}
-
-/*
-    Helper functions for fast rule creation, only use these on the simulation Vec<u8>
-*/
-
-fn index_nw(index: usize) -> usize {
-    index - (WIDTH + 3) as usize
-}
-
-fn index_n(index: usize) -> usize {
-    index - (WIDTH + 2) as usize
-}
-
-fn index_ne(index: usize) -> usize {
-    index - (WIDTH + 1) as usize
-}
-
-fn index_w(index: usize) -> usize {
-    index - 1 as usize
-}
-
-fn index_e(index: usize) -> usize {
-    index + 1 as usize
-}
-
-fn index_sw(index: usize) -> usize {
-    index + (WIDTH + 1) as usize
-}
-
-fn index_s(index: usize) -> usize {
-    index + (WIDTH + 2) as usize
-}
-
-fn index_se(index: usize) -> usize {
-    index + (WIDTH + 3) as usize
 }
