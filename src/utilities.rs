@@ -3,23 +3,52 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::constants::WIDTH;
 
 /*
-    these two helper functions make it easier to use x and y coordinates to manipulate the cells.  Just pass in the same x and y coordinates to each of these functions and you'll get the correct index for the flat Vec<Atom>/Vec<u8> for the simulation or the pixel_data, respectively.  The pattern looks like this:
+    These helper functions make it easier to use x and y coordinates to manipulate the cells.
+    Just pass in the same x and y coordinates to each of these functions and you'll get the 
+    correct index for the flat Vec<Atom>/Vec<u8> for the simulation or the pixel_data, 
+    respectively. The pattern looks like this:
+    
     for y in 0..HEIGHT {
         for x in 0..WIDTH {
             let index = get_sim_index(x, y)
             (your code here, using index)
         }
     }
+    
+    Note: get_sim_index adds a 1-cell border offset to account for the void border around
+    the simulation, while get_pixel_index does not (since the pixel buffer has no border).
 */
+
+/// Converts x,y grid coordinates to simulation array index
+/// Accounts for the 1-cell void border around the simulation
 pub fn get_sim_index(x: u32, y: u32) -> usize {
     ((y + 1) * (WIDTH + 2) + (x + 1)) as usize
 }
 
+/// Converts x,y pixel coordinates to pixel buffer index
+/// Returns index in the RGBA buffer (4 bytes per pixel)
 pub fn get_pixel_index(x: u32, y: u32) -> usize {
     ((y * WIDTH + x) * 4) as usize
 }
 
-// mark empty cell as filled
+// ============================================================================
+// FILLED CELL TRACKING - Regular atoms
+// ============================================================================
+// These functions maintain an efficient tracking system for filled cells.
+// The filled_indices vector stores simulation indices of all filled cells,
+// and cell_to_vec_index provides O(1) lookup to check if a cell is filled.
+//
+// This design allows:
+// - O(1) lookup to check if a cell is filled
+// - O(1) removal using swap_remove (efficient for random access)
+// - Random selection from filled cells for rule processing
+//
+// The swap_remove operation is O(1) because it swaps the element to remove
+// with the last element, then pops the last element. We then update the
+// swapped element's position in cell_to_vec_index.
+
+/// Marks an empty cell as filled (adds to tracking system)
+/// Does nothing if the cell is already filled
 pub fn mark_filled_cell(sim_index: usize, filled_indices: &mut Vec<usize>, cell_to_vec_index: &mut Vec<Option<usize>>) {
     // don't add if already filled
     if cell_to_vec_index[sim_index].is_some() {
@@ -31,7 +60,8 @@ pub fn mark_filled_cell(sim_index: usize, filled_indices: &mut Vec<usize>, cell_
     filled_indices.push(sim_index);
 }
 
-// mark filled cell as empty
+/// Marks a filled cell as empty (removes from tracking system)
+/// Does nothing if the cell is already empty
 pub fn mark_empty_cell(sim_index: usize, filled_indices: &mut Vec<usize>, cell_to_vec_index: &mut Vec<Option<usize>>) {
     // get position in filled_indices, skip operation if already empty
     let index = match cell_to_vec_index[sim_index] {
@@ -39,24 +69,35 @@ pub fn mark_empty_cell(sim_index: usize, filled_indices: &mut Vec<usize>, cell_t
         None => return,
     };
     
-    // remove using swap_remove
+    // remove using swap_remove (O(1) operation)
     filled_indices.swap_remove(index);
     cell_to_vec_index[sim_index] = None;
     
-    // update the cell that got swapped in
+    // update the cell that got swapped in (it now has a new position)
     if index < filled_indices.len() {
         let swapped_sim_index = filled_indices[index];
         cell_to_vec_index[swapped_sim_index] = Some(index);
     }
 }
 
-// move a filled cell in the vec index
+/// Moves a filled cell from one position to another in the tracking system
+/// This is used when atoms move during simulation updates
 pub fn move_filled_cell(from: usize, to: usize, filled_indices: &mut Vec<usize>, cell_to_vec_index: &mut Vec<Option<usize>>) {
     mark_empty_cell(from, filled_indices, cell_to_vec_index);
     mark_filled_cell(to, filled_indices, cell_to_vec_index);
 }
 
-// add a cell to fast list
+// ============================================================================
+// FAST CELL TRACKING - High-frequency atoms (like flowing water)
+// ============================================================================
+// These functions mirror the filled cell tracking system but are for atoms
+// that need extra processing passes per frame (typically liquids).
+//
+// Fast atoms get 4x more rule evaluations per frame than regular atoms,
+// making them flow and spread more quickly.
+
+/// Adds a cell to the fast tracking list
+/// Does nothing if the cell is already tracked as fast
 pub fn mark_fast_cell(sim_index: usize, filled_indices_fast: &mut Vec<usize>, cell_to_vec_index_fast: &mut Vec<Option<usize>>) {
     // don't add if already fast
     if cell_to_vec_index_fast[sim_index].is_some() {
@@ -68,7 +109,8 @@ pub fn mark_fast_cell(sim_index: usize, filled_indices_fast: &mut Vec<usize>, ce
     filled_indices_fast.push(sim_index);
 }
 
-// remove cell from fast list
+/// Removes a cell from the fast tracking list
+/// Does nothing if the cell is not in the fast list
 pub fn remove_fast_cell(sim_index: usize, filled_indices_fast: &mut Vec<usize>, cell_to_vec_index_fast: &mut Vec<Option<usize>>) {
     // get position in filled_indices_fast, skip operation if already empty
     let index = match cell_to_vec_index_fast[sim_index] {
@@ -76,50 +118,60 @@ pub fn remove_fast_cell(sim_index: usize, filled_indices_fast: &mut Vec<usize>, 
         None => return,
     };
     
-    // remove using swap_remove
+    // remove using swap_remove (O(1) operation)
     filled_indices_fast.swap_remove(index);
     cell_to_vec_index_fast[sim_index] = None;
     
-    // update the cell that got swapped in
+    // update the cell that got swapped in (it now has a new position)
     if index < filled_indices_fast.len() {
         let swapped_sim_index = filled_indices_fast[index];
         cell_to_vec_index_fast[swapped_sim_index] = Some(index);
     }
 }
 
-// swap a fast cell in the vec index
+/// Moves a fast cell from one position to another in the tracking system
 pub fn move_fast_cell(from: usize, to: usize, filled_indices_fast: &mut Vec<usize>, cell_to_vec_index_fast: &mut Vec<Option<usize>>) {
     remove_fast_cell(from, filled_indices_fast, cell_to_vec_index_fast);
     mark_fast_cell(to, filled_indices_fast, cell_to_vec_index_fast);
 }
 
-// get a random filled cell
+// ============================================================================
+// RANDOM CELL SELECTION
+// ============================================================================
+// These functions provide random selection from filled cells for rule processing.
+// They use SystemTime for randomness, which is simple and requires no external
+// RNG dependencies. While not cryptographically secure, it's adequate for
+// game-like simulations where determinism is not required.
+
+/// Gets a random filled cell index for rule processing
+/// Returns None if there are no filled cells
 pub fn get_random_filled_cell(filled_indices: &Vec<usize>) -> Option<usize> {
     if filled_indices.is_empty() {
         return None;
     }
     
-    // time based random number generation and index generation
+    // time-based random number generation and index generation
     let random_number = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().subsec_nanos();
     let random_filled_index = (random_number as usize) % filled_indices.len();
     
     Some(filled_indices[random_filled_index])
 }
 
-// get a random fast cell
-pub fn get_random_fast_cell(filled_indices_fast: &mut Vec<usize>) -> Option<usize> {
+/// Gets a random fast cell index for rule processing
+/// Returns None if there are no fast cells
+pub fn get_random_fast_cell(filled_indices_fast: &Vec<usize>) -> Option<usize> {
     if filled_indices_fast.is_empty() {
         return None;
     }
     
-    // time based random number generation and index generation
+    // time-based random number generation and index generation
     let random_number = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().subsec_nanos();
     let random_fast_index = (random_number as usize) % filled_indices_fast.len();
     
     Some(filled_indices_fast[random_fast_index])
 }
 
-// check if a cell is filled
+/// Checks if a cell is currently filled (tracked in the filled_indices system)
 pub fn is_filled(sim_index: usize, cell_to_vec_index: &Vec<Option<usize>>) -> bool {
     cell_to_vec_index[sim_index].is_some()
 }

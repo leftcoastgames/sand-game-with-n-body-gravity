@@ -32,7 +32,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut pixels = Pixels::new(WIDTH, HEIGHT, surface_texture)?;
     let mut pixel_data: Vec<u8> = vec![0; (WIDTH * HEIGHT * 4) as usize];
     
-    // populates the pixels vec<u8> with an initial black screen
+    // populates the pixels vec<u8> with an initial dark background
+    // RGBA format: 4 bytes per pixel (Red, Green, Blue, Alpha)
     for y in 0..HEIGHT {
         for x in 0..WIDTH {
             let index = ((y * WIDTH + x) * 4) as usize;
@@ -62,46 +63,50 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     /*
-        these two vectors track our filled cells, together they are used to efficiently pick from filled cells for rule resolution and to efficiently remove cells from the rule resolution list when no longer filled
+        These two vectors track our filled cells, together they are used to efficiently 
+        pick from filled cells for rule resolution and to efficiently remove cells from 
+        the rule resolution list when no longer filled.
 
-        get random filled cell: grab random entry from filled_indices, look up that index in the sim
-
-        check if given cell is full: check cell_to_vec_index using sim index
-
-        mark a filled cell empty: check sim index in cell_to_vec_index to get filled_indices index, swap_remove filled_indices index, update cell to vec index, and then update cell_to_vec_index for swapped element (which was the last element in filled_indices)
-
-        add a filled cell: push sim index to filled_indices, add the filled_indices index to cell_to_vec_index using the sim index
+        Operations:
+        - Get random filled cell: grab random entry from filled_indices, look up that index in the sim
+        - Check if given cell is full: check cell_to_vec_index using sim index
+        - Mark a filled cell empty: check sim index in cell_to_vec_index to get filled_indices index, 
+          swap_remove filled_indices index, update cell_to_vec_index, and then update cell_to_vec_index 
+          for swapped element (which was the last element in filled_indices)
+        - Add a filled cell: push sim index to filled_indices, add the filled_indices index to 
+          cell_to_vec_index using the sim index
     */
     let mut filled_indices: Vec<usize> = Vec::new();
     let mut cell_to_vec_index: Vec<Option<usize>> = vec![None; ((WIDTH + 2) * (HEIGHT + 2)) as usize];
 
-    // these register atoms that I want to move FAST, like flowing liquids.  Fast atoms get extra passes per frame.  They use almost identical functions to the regular filled indices.
+    // These register atoms that I want to move FAST, like flowing liquids. Fast atoms get 
+    // extra passes per frame. They use almost identical functions to the regular filled indices.
     let mut filled_indices_fast: Vec<usize> = Vec::new();
     let mut cell_to_vec_index_fast: Vec<Option<usize>> = vec![None; ((WIDTH + 2) * (HEIGHT + 2)) as usize];
 
-    // for selecting atoms with the keyboard
+    // For selecting atoms with the keyboard
     let mut selected_atom = Atom::Sand;
     
-    // the event loop that actually does stuff
+    // The event loop that handles all window events and game state updates
     event_loop.run(|event, elwt| {
         match event {
         // Handle all window events in one place
         Event::WindowEvent { event, .. } => {
             match event {
-                // close program gracefully
+                // Close program gracefully
                 WindowEvent::CloseRequested => {
                     elwt.exit();
                 }
-                // fix pixels location when window resizes
+                // Fix pixels location when window resizes
                 WindowEvent::Resized(size) => {
                     pixels.resize_surface(size.width, size.height).unwrap();
                 }
-                // render the frame in the window
+                // Render the frame in the window
                 WindowEvent::RedrawRequested => {
                     pixels.frame_mut().copy_from_slice(&pixel_data);
                     pixels.render().expect("Render failed");
                 }
-                // capture mouse position
+                // Capture mouse position and draw if mouse is held
                 WindowEvent::CursorMoved { position, .. } => {
                     mouse_position = position;
                     if mouse_held == true {
@@ -134,7 +139,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         
-        // updates the game state then tells winit to redraw as fast as possible
+        // Updates the game state then tells winit to redraw as fast as possible
         Event::AboutToWait => {
             update_state(&mut simulation, &mut filled_indices, &mut cell_to_vec_index, &mut filled_indices_fast, &mut cell_to_vec_index_fast);
             update_pixels(&mut simulation, &mut pixel_data);
@@ -149,7 +154,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Ok(())
 }
 
-// updates pixel buffer with simulation view
+// Updates pixel buffer with simulation view (RGBA format)
 fn update_pixels(simulation: &mut Vec<Atom>, pixel_data: &mut Vec<u8>) {
     for y in 0..HEIGHT {
         for x in 0..WIDTH {
@@ -168,22 +173,10 @@ fn update_pixels(simulation: &mut Vec<Atom>, pixel_data: &mut Vec<u8>) {
                     pixel_data[pixel_index + 2] = 110;
                     pixel_data[pixel_index + 3] = 255;
                 },
-                Atom::Water => {
+                Atom::Water | Atom::WestWater | Atom::EastWater => {
                     pixel_data[pixel_index] = 70;
                     pixel_data[pixel_index + 1] = 110;
                     pixel_data[pixel_index + 2] = 150;
-                    pixel_data[pixel_index + 3] = 255;
-                },
-                Atom::EastWater => {
-                    pixel_data[pixel_index] = 200;
-                    pixel_data[pixel_index + 1] = 200;
-                    pixel_data[pixel_index + 2] = 250;
-                    pixel_data[pixel_index + 3] = 255;
-                },
-                Atom::WestWater => {
-                    pixel_data[pixel_index] = 200;
-                    pixel_data[pixel_index + 1] = 200;
-                    pixel_data[pixel_index + 2] = 250;
                     pixel_data[pixel_index + 3] = 255;
                 }
                 Atom::Void => {
@@ -197,6 +190,7 @@ fn update_pixels(simulation: &mut Vec<Atom>, pixel_data: &mut Vec<u8>) {
     }
 }
 
+// Updates simulation state: processes all filled cells once, and fast cells 3 times per frame
 fn update_state(simulation: &mut Vec<Atom>, filled_indices: &mut Vec<usize>, cell_to_vec_index: &mut Vec<Option<usize>>, filled_indices_fast: &mut Vec<usize>, cell_to_vec_index_fast: &mut Vec<Option<usize>>) {
     for _iteration in 0..filled_indices.len() {
         if let Some(index) = get_random_filled_cell(filled_indices){
