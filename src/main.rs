@@ -18,6 +18,8 @@ const HEIGHT: u32 = 600;
         Empty,
         Sand,
         Water,
+        EastWater,
+        WestWater,
         Void,
     }
 
@@ -262,6 +264,18 @@ fn update_pixels(simulation: &mut Vec<Atom>, pixel_data: &mut Vec<u8>) {
                     pixel_data[pixel_index + 1] = 110;
                     pixel_data[pixel_index + 2] = 150;
                     pixel_data[pixel_index + 3] = 255;
+                },
+                Atom::EastWater => {
+                    pixel_data[pixel_index] = 200;
+                    pixel_data[pixel_index + 1] = 200;
+                    pixel_data[pixel_index + 2] = 200;
+                    pixel_data[pixel_index + 3] = 255;
+                },
+                Atom::WestWater => {
+                    pixel_data[pixel_index] = 200;
+                    pixel_data[pixel_index + 1] = 200;
+                    pixel_data[pixel_index + 2] = 200;
+                    pixel_data[pixel_index + 3] = 255;
                 }
                 Atom::Void => {
                     pixel_data[pixel_index] = 60;
@@ -321,46 +335,118 @@ fn update_state(simulation: &mut Vec<Atom>, filled_indices: &mut Vec<usize>, cel
                     // rules 2 and 3: check diagonally below, swap if empty
                     } else if simulation[index_sw(index)] == Atom::Empty {
                         simulation[index] = Atom::Empty;
-                        simulation[index_sw(index)] = Atom::Water;
+                        simulation[index_sw(index)] = Atom::WestWater;
                         move_filled_cell(index, index_sw(index), filled_indices, cell_to_vec_index)
                         
                     } else if simulation[index_se(index)] == Atom::Empty {
                         simulation[index] = Atom::Empty;
-                        simulation[index_se(index)] = Atom::Water;
+                        simulation[index_se(index)] = Atom::EastWater;
                         move_filled_cell(index, index_se(index), filled_indices, cell_to_vec_index)
 
                     // rules 4 & 5: check the far far sides, move if empty
                     } else if simulation[index_w(index_w(index_w(index)))] == Atom::Empty && simulation[index_w(index_w(index))] == Atom::Empty && simulation[index_w(index)] == Atom::Empty {
                         simulation[index] = Atom::Empty;
-                        simulation[index_w(index_w(index_w(index)))] = Atom::Water;
+                        simulation[index_w(index_w(index_w(index)))] = Atom::WestWater;
                         move_filled_cell(index, index_w(index_w(index_w(index))), filled_indices, cell_to_vec_index)
                         
                     } else if simulation[index_e(index_e(index_e(index)))] == Atom::Empty && simulation[index_e(index_e(index))] == Atom::Empty && simulation[index_e(index)] == Atom::Empty {
                         simulation[index] = Atom::Empty;
-                        simulation[index_e(index_e(index_e(index)))] = Atom::Water;
+                        simulation[index_e(index_e(index_e(index)))] = Atom::EastWater;
                         move_filled_cell(index, index_e(index_e(index_e(index))), filled_indices, cell_to_vec_index)
 
                     // rules 6 & 7: check the far sides, move if empty
-                    } else if simulation[index_w(index_w(index))] == Atom::Empty&& simulation[index_w(index)] == Atom::Empty {
+                    } else if simulation[index_w(index_w(index))] == Atom::Empty && simulation[index_w(index)] == Atom::Empty {
                         simulation[index] = Atom::Empty;
-                        simulation[index_w(index_w(index))] = Atom::Water;
+                        simulation[index_w(index_w(index))] = Atom::WestWater;
                         move_filled_cell(index, index_w(index_w(index)), filled_indices, cell_to_vec_index)
                         
                     } else if simulation[index_e(index_e(index))] == Atom::Empty && simulation[index_e(index)] == Atom::Empty {
                         simulation[index] = Atom::Empty;
-                        simulation[index_e(index_e(index))] = Atom::Water;
+                        simulation[index_e(index_e(index))] = Atom::EastWater;
                         move_filled_cell(index, index_e(index_e(index)), filled_indices, cell_to_vec_index)
 
                     // rules 8 & 9: check the sides, move if empty
                     } else if simulation[index_w(index)] == Atom::Empty {
                         simulation[index] = Atom::Empty;
-                        simulation[index_w(index)] = Atom::Water;
+                        simulation[index_w(index)] = Atom::WestWater;
                         move_filled_cell(index, index_w(index), filled_indices, cell_to_vec_index)
                         
                     } else if simulation[index_e(index)] == Atom::Empty {
                         simulation[index] = Atom::Empty;
-                        simulation[index_e(index)] = Atom::Water;
+                        simulation[index_e(index)] = Atom::EastWater;
                         move_filled_cell(index, index_e(index), filled_indices, cell_to_vec_index)
+                    }
+                }
+                Atom::WestWater => {
+                    // rule 1: check directly below, swap if empty
+                    if simulation[index_s(index)] == Atom::Empty {
+                        simulation[index] = Atom::Empty;
+                        simulation[index_s(index)] = Atom::Water;
+                        move_filled_cell(index, index_s(index), filled_indices, cell_to_vec_index)
+
+                    // rules 2: check diagonally below, swap if empty
+                    } else if simulation[index_sw(index)] == Atom::Empty {
+                        simulation[index] = Atom::Empty;
+                        simulation[index_sw(index)] = Atom::WestWater;
+                        move_filled_cell(index, index_sw(index), filled_indices, cell_to_vec_index)
+
+                    // rule 3: check the far far side, move if empty
+                    } else if simulation[index_w(index_w(index_w(index)))] == Atom::Empty && simulation[index_w(index_w(index))] == Atom::Empty && simulation[index_w(index)] == Atom::Empty {
+                        simulation[index] = Atom::Empty;
+                        simulation[index_w(index_w(index_w(index)))] = Atom::WestWater;
+                        move_filled_cell(index, index_w(index_w(index_w(index))), filled_indices, cell_to_vec_index)
+
+                    // rule 4: check the far side, move if empty
+                    } else if simulation[index_w(index_w(index))] == Atom::Empty&& simulation[index_w(index)] == Atom::Empty {
+                        simulation[index] = Atom::Empty;
+                        simulation[index_w(index_w(index))] = Atom::WestWater;
+                        move_filled_cell(index, index_w(index_w(index)), filled_indices, cell_to_vec_index)
+
+                    // rule 5: check the side, move if empty
+                    } else if simulation[index_w(index)] == Atom::Empty {
+                        simulation[index] = Atom::Empty;
+                        simulation[index_w(index)] = Atom::WestWater;
+                        move_filled_cell(index, index_w(index), filled_indices, cell_to_vec_index)
+
+                    // if no match found, become regular water
+                    } else {
+                        simulation[index] = Atom::Water;
+                    }
+                }
+                Atom::EastWater => {
+                    // rule 1: check directly below, swap if empty
+                    if simulation[index_s(index)] == Atom::Empty {
+                        simulation[index] = Atom::Empty;
+                        simulation[index_s(index)] = Atom::Water;
+                        move_filled_cell(index, index_s(index), filled_indices, cell_to_vec_index)
+
+                    // rule 2: check diagonally below, swap if empty                        
+                    } else if simulation[index_se(index)] == Atom::Empty {
+                        simulation[index] = Atom::Empty;
+                        simulation[index_se(index)] = Atom::EastWater;
+                        move_filled_cell(index, index_se(index), filled_indices, cell_to_vec_index)
+
+                    // rule 3: check the far far side, move if empty                        
+                    } else if simulation[index_e(index_e(index_e(index)))] == Atom::Empty && simulation[index_e(index_e(index))] == Atom::Empty && simulation[index_e(index)] == Atom::Empty {
+                        simulation[index] = Atom::Empty;
+                        simulation[index_e(index_e(index_e(index)))] = Atom::EastWater;
+                        move_filled_cell(index, index_e(index_e(index_e(index))), filled_indices, cell_to_vec_index)
+
+                    // rule 4: check the far sides, move if empty                        
+                    } else if simulation[index_e(index_e(index))] == Atom::Empty && simulation[index_e(index)] == Atom::Empty {
+                        simulation[index] = Atom::Empty;
+                        simulation[index_e(index_e(index))] = Atom::EastWater;
+                        move_filled_cell(index, index_e(index_e(index)), filled_indices, cell_to_vec_index)
+
+                    // rule 5: check the sides, move if empty
+                    } else if simulation[index_e(index)] == Atom::Empty {
+                        simulation[index] = Atom::Empty;
+                        simulation[index_e(index)] = Atom::EastWater;
+                        move_filled_cell(index, index_e(index), filled_indices, cell_to_vec_index)
+                    
+                    // if no match found, become regular water
+                    } else {
+                        simulation[index] = Atom::Water;
                     }
                 }
                 _ => {
