@@ -259,7 +259,8 @@ pub fn match_simulation(index: usize, simulation: &mut Vec<Atom>, filled_indices
     the 8 neighboring cells (compass directions).
     
     IMPORTANT: These functions assume the simulation has a 1-cell void border, so they don't 
-    perform bounds checking. Using them on void cells may cause out-of-bounds access.
+    perform bounds checking. Using them on void cells will cause wrap-around bugs or out of
+    bounds access.
 */
 
 /// Returns index of cell to the northwest (upper-left)

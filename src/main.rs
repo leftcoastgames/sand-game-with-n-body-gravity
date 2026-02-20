@@ -1,4 +1,4 @@
-// external crates
+//external crates
 use fontdue::Font;
 
 use pixels::{Pixels, SurfaceTexture};
@@ -28,11 +28,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let event_loop = EventLoop::new()?;
     let window = WindowBuilder::new()
         .with_title("Sand Game with N-Body Gravity")
-        .with_inner_size(LogicalSize::new(WIDTH + 100, HEIGHT + 100))
+        .with_inner_size(LogicalSize::new(WIDTH + 50, HEIGHT + 50))
         .build(&event_loop)?;
-    let surface_texture = SurfaceTexture::new(WIDTH + 100, HEIGHT + 100, &window);
-    let mut pixels = Pixels::new(WIDTH + 100, HEIGHT + 100, surface_texture)?;
-    let mut pixel_data: Vec<u8> = vec![0; ((WIDTH + 100) * (HEIGHT + 100) * 4) as usize];
+    let surface_texture = SurfaceTexture::new(WIDTH + 50, HEIGHT + 50, &window);
+    let mut pixels = Pixels::new(WIDTH + 50, HEIGHT + 50, surface_texture)?;
+    let mut pixel_data: Vec<u8> = vec![0; ((WIDTH + 50) * (HEIGHT + 50) * 4) as usize];
     
     // populates the pixels vec<u8> with an initial dark background
     // RGBA format: 4 bytes per pixel (Red, Green, Blue, Alpha)
@@ -46,8 +46,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    for y in 0..(HEIGHT + 100) {
-        for x in 0..(WIDTH + 100) {
+    for y in 0..(HEIGHT + 50) {
+        for x in 0..(WIDTH + 50) {
             let index = get_pixel_index(x, y);
             if y > HEIGHT - 100 || x > WIDTH - 100 {
                 pixel_data[index] = 80;
@@ -234,7 +234,7 @@ fn detect_ui_click(position: &PhysicalPosition<f64>, pixel_data: &mut Vec<u8>) {
     let y = position.y.round();
 
     // check UI region bounds and paint it white if it is for now
-    if x < (WIDTH + 100) as f64 && y < (HEIGHT + 100) as f64 {
+    if x < (WIDTH + 50) as f64 && y < (HEIGHT + 50) as f64 {
         if x >= WIDTH as f64 || y >= HEIGHT as f64 {
             let pixel_index = get_pixel_index(x as u32, y as u32);
             pixel_data[pixel_index] = 245;
@@ -245,6 +245,43 @@ fn detect_ui_click(position: &PhysicalPosition<f64>, pixel_data: &mut Vec<u8>) {
     }
 }
 
+// this function sucks but I give up on figuring this out
 fn draw_basic_ui(pixel_data: &mut Vec<u8>, font: Font) {
-    println!("Press 1 for Sand, Press 2 for Water!")
+    let instructions = String::from("press 1 for sand, press 2 for water");
+    let mut cursor_x = 10;
+    let cursor_y = HEIGHT + 10;
+    
+    for letter in instructions.chars() {
+        let (metrics, bitmap) = font.rasterize(letter, 30.0);
+
+        // calculate where the glyph should start
+        // there is a problem with how I am aligning this but no matterr how many examples I read online I can not figure it out
+        let glyph_start_x = cursor_x as i32 + metrics.xmin;
+        let glyph_start_y = cursor_y as i32 + (30.0 - metrics.bounds.height).round() as i32 - metrics.ymin;
+
+        // loop through the pixels in the bmp
+        for y in 0..metrics.height {
+            for x in 0..metrics.width {
+                // need to only draw pixels with information
+                let bitmap_index = (x + y * metrics.width) as usize;
+                let alpha = bitmap[bitmap_index];
+                
+                if alpha > 0 {
+                    // calculate screen position
+                    let screen_x = (glyph_start_x + x as i32) as u32;
+                    let screen_y = (glyph_start_y + y as i32) as u32;
+                    let pixel_index = get_pixel_index(screen_x, screen_y);
+                    
+                    // draw white pixel
+                    pixel_data[pixel_index] = 255;
+                    pixel_data[pixel_index + 1] = 255;
+                    pixel_data[pixel_index + 2] = 255;
+                    pixel_data[pixel_index + 3] = alpha; // use the pixel alpha to get proper curves
+                }
+            }
+        }
+        // advance cursor
+        cursor_x += metrics.advance_width as u32;
+
+    }
 }
