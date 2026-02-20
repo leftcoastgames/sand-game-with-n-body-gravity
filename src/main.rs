@@ -1,4 +1,6 @@
 // external crates
+use fontdue::Font;
+
 use pixels::{Pixels, SurfaceTexture};
 
 use winit::dpi::{LogicalSize, PhysicalPosition};
@@ -26,21 +28,33 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let event_loop = EventLoop::new()?;
     let window = WindowBuilder::new()
         .with_title("Sand Game with N-Body Gravity")
-        .with_inner_size(LogicalSize::new(WIDTH, HEIGHT))
+        .with_inner_size(LogicalSize::new(WIDTH + 100, HEIGHT + 100))
         .build(&event_loop)?;
-    let surface_texture = SurfaceTexture::new(WIDTH, HEIGHT, &window);
-    let mut pixels = Pixels::new(WIDTH, HEIGHT, surface_texture)?;
-    let mut pixel_data: Vec<u8> = vec![0; (WIDTH * HEIGHT * 4) as usize];
+    let surface_texture = SurfaceTexture::new(WIDTH + 100, HEIGHT + 100, &window);
+    let mut pixels = Pixels::new(WIDTH + 100, HEIGHT + 100, surface_texture)?;
+    let mut pixel_data: Vec<u8> = vec![0; ((WIDTH + 100) * (HEIGHT + 100) * 4) as usize];
     
     // populates the pixels vec<u8> with an initial dark background
     // RGBA format: 4 bytes per pixel (Red, Green, Blue, Alpha)
     for y in 0..HEIGHT {
         for x in 0..WIDTH {
-            let index = ((y * WIDTH + x) * 4) as usize;
-            pixel_data[index] = 22;
-            pixel_data[index + 1] = 22;
-            pixel_data[index + 2] = 22;
+            let index = get_pixel_index(x, y);
+            pixel_data[index] = 20;
+            pixel_data[index + 1] = 20;
+            pixel_data[index + 2] = 20;
             pixel_data[index + 3] = 255;
+        }
+    }
+
+    for y in 0..(HEIGHT + 100) {
+        for x in 0..(WIDTH + 100) {
+            let index = get_pixel_index(x, y);
+            if y > HEIGHT - 100 || x > WIDTH - 100 {
+                pixel_data[index] = 80;
+                pixel_data[index + 1] = 80;
+                pixel_data[index + 2] = 80;
+                pixel_data[index + 3] = 255;
+            }
         }
     }
 
@@ -86,6 +100,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // For selecting atoms with the keyboard
     let mut selected_atom = Atom::Sand;
+
+    // load font for UI
+    let font_data = include_bytes!("Roboto-Regular.ttf");
+    let font = Font::from_bytes(font_data.as_ref(), fontdue::FontSettings::default()).unwrap();
+
+    // draws the UI
+    draw_basic_ui(&mut pixel_data, font);
     
     // The event loop that handles all window events and game state updates
     event_loop.run(|event, elwt| {
@@ -111,11 +132,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     mouse_position = position;
                     if mouse_held == true {
                         draw_selected_atom(&mouse_position, &mut simulation, &mut cell_to_vec_index, &mut filled_indices, &selected_atom);
+                        detect_ui_click(&mouse_position, &mut pixel_data);
                     }
                 }
                 WindowEvent::MouseInput { state, .. } => {
                     if state == ElementState::Pressed {
                         draw_selected_atom(&mouse_position, &mut simulation, &mut cell_to_vec_index, &mut filled_indices, &selected_atom);
+                        detect_ui_click(&mouse_position, &mut pixel_data);
                         mouse_held = true
                     } else {
                         mouse_held = false
@@ -203,4 +226,25 @@ fn update_state(simulation: &mut Vec<Atom>, filled_indices: &mut Vec<usize>, cel
             match_simulation(index, simulation, filled_indices, cell_to_vec_index, filled_indices_fast, cell_to_vec_index_fast);
         }
     }
+}
+
+fn detect_ui_click(position: &PhysicalPosition<f64>, pixel_data: &mut Vec<u8>) {    
+    // get mouse position (rounded to nearest integer for grid coordinates)
+    let x = position.x.round();
+    let y = position.y.round();
+
+    // check UI region bounds and paint it white if it is for now
+    if x < (WIDTH + 100) as f64 && y < (HEIGHT + 100) as f64 {
+        if x >= WIDTH as f64 || y >= HEIGHT as f64 {
+            let pixel_index = get_pixel_index(x as u32, y as u32);
+            pixel_data[pixel_index] = 245;
+            pixel_data[pixel_index + 1] = 245;
+            pixel_data[pixel_index + 2] = 245;
+            pixel_data[pixel_index + 3] = 255;
+        }
+    }
+}
+
+fn draw_basic_ui(pixel_data: &mut Vec<u8>, font: Font) {
+    println!("Press 1 for Sand, Press 2 for Water!")
 }

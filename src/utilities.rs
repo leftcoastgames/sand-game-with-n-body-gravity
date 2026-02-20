@@ -28,7 +28,7 @@ pub fn get_sim_index(x: u32, y: u32) -> usize {
 /// Converts x,y pixel coordinates to pixel buffer index
 /// Returns index in the RGBA buffer (4 bytes per pixel)
 pub fn get_pixel_index(x: u32, y: u32) -> usize {
-    ((y * WIDTH + x) * 4) as usize
+    ((y * (WIDTH + 100) + x) * 4) as usize
 }
 
 // ============================================================================
