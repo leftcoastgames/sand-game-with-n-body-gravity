@@ -1,6 +1,7 @@
 use std::cell::Cell;
 
 use crate::constants::WIDTH;
+use crate::simulation::GravitonData;
 
 /*
     These helper functions make it easier to use x and y coordinates to manipulate the cells.
@@ -176,6 +177,11 @@ pub fn is_filled(sim_index: usize, cell_to_vec_index: &Vec<Option<usize>>) -> bo
     cell_to_vec_index[sim_index].is_some()
 }
 
+/// Check for a graviton on the spacetime layer
+pub fn has_graviton(sim_index: usize, spacetime_vec_index: &Vec<Option<usize>>) -> bool {
+    spacetime_vec_index[sim_index].is_some()
+}
+
 thread_local! {
     static RNG: Cell<u64> = Cell::new(0x123456789ABCDEF);
 }
@@ -191,4 +197,65 @@ pub fn fast_random_u32() -> u32 {
 
 pub fn fast_random_range(n: u32) -> u32 {
     (fast_random_u32() as u64 * n as u64 >> 32) as u32
+}
+
+/// Marks an empty cell as filled (adds to tracking system)
+/// Operates on the spacetime layer, NOT the matter layer
+pub fn mark_spacetime_cell(spacetime_index: usize, spacetime_indices: &mut Vec<usize>, spacetime_vec_index: &mut Vec<Option<usize>>, spacetime_data: &mut Vec<GravitonData>) {
+    // don't add if already filled
+    if spacetime_vec_index[spacetime_index].is_some() {
+        return;
+    }
+
+    // add to filled_indices and record position
+    spacetime_vec_index[spacetime_index] = Some(spacetime_indices.len());
+    spacetime_indices.push(spacetime_index);
+
+    // record default magnitude and direction
+    spacetime_data.push(GravitonData { magnitude: 100, direction: None })
+}
+
+/// Marks a filled cell as empty (removes from tracking system)
+/// Operates on the spacetime layer, NOT the matter layer
+pub fn remove_spacetime_cell(spacetime_index: usize, spacetime_indices: &mut Vec<usize>, spacetime_vec_index: &mut Vec<Option<usize>>, spacetime_data: &mut Vec<GravitonData>) {
+    // get position in filled_indices, skip operation if already empty
+    let index = match spacetime_vec_index[spacetime_index] {
+        Some(x) => x,
+        None => return,
+    };
+    
+    // remove using swap_remove (O(1) operation)
+    spacetime_indices.swap_remove(index);
+    spacetime_vec_index[spacetime_index] = None;
+
+    // remove associated spacetime data using swap_remove
+    spacetime_data.swap_remove(index);
+    
+    // update the cell that got swapped in (it now has a new position)
+    // spacetime_indices and _data both use identical indices,
+    // so this should now point to the correct location in both
+    if index < spacetime_indices.len() {
+        let swapped_spacetime_index = spacetime_indices[index];
+        spacetime_vec_index[swapped_spacetime_index] = Some(index);
+    }
+}
+
+/// Moves a filled cell from one position to another in the tracking system
+/// Operates on the spacetime layer, NOT the matter layer
+pub fn move_spacetime_cell(from: usize, to: usize, spacetime_indices: &mut Vec<usize>, spacetime_vec_index: &mut Vec<Option<usize>>, spacetime_data: &mut Vec<GravitonData>) {
+    mark_spacetime_cell(from, spacetime_indices, spacetime_vec_index, spacetime_data);
+    remove_spacetime_cell(to, spacetime_indices, spacetime_vec_index, spacetime_data);
+}
+
+/// Get a random filled cell from the spacetime layer
+pub fn get_random_spacetime_cell(spacetime_indices: &Vec<usize>) -> Option<usize> {
+    if spacetime_indices.is_empty() {
+        return None;
+    }
+    
+    // XOR shift random number generation and index generation
+    let random_number = fast_random_u32();
+    let random_spacetime_index = (random_number as usize) % spacetime_indices.len();
+    
+    Some(spacetime_indices[random_spacetime_index])
 }

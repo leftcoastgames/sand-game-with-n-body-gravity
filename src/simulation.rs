@@ -1,9 +1,8 @@
 use winit::dpi::PhysicalPosition;
 
-use crate::constants::HEIGHT;
-use crate::constants::WIDTH;
+use crate::constants::{GRAVITON_FALLOFF,GRAVITON_MINIMUM,HEIGHT,WIDTH};
 
-use crate::utilities::{is_filled,move_fast_cell,move_filled_cell,mark_fast_cell,remove_fast_cell,get_sim_index,mark_filled_cell,fast_random_u32,fast_random_range};
+use crate::utilities::{mark_spacetime_cell, remove_spacetime_cell,is_filled,move_fast_cell,move_filled_cell,mark_fast_cell,remove_fast_cell,get_sim_index,mark_filled_cell,fast_random_range,has_graviton};
 
 /// Atom types that can exist in the simulation
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -13,11 +12,19 @@ pub enum Atom {
     Water,
     EastWater,
     WestWater,
+    Graviton,
     Void,
 }
 
+#[derive(Clone, Copy)]
+pub struct GravitonData {
+    pub magnitude: u8,  // 0 - 255, higher is more gravity
+    pub direction: Option<u8>,  // 1 per 45 degree clockwise rotation, 0 is south
+}
+
 /// Draws the selected atom at the mouse position if the cell is empty
-pub fn draw_selected_atom(position: &PhysicalPosition<f64>, simulation: &mut Vec<Atom>, cell_to_vec_index: &mut Vec<Option<usize>>, filled_indices: &mut Vec<usize>, selected_atom: &Atom) {    
+/// also draws a graviton at the same index on the spacetime layer
+pub fn draw_selected_atom(position: &PhysicalPosition<f64>, simulation: &mut Vec<Atom>, cell_to_vec_index: &mut Vec<Option<usize>>, filled_indices: &mut Vec<usize>, selected_atom: &Atom, spacetime: &mut Vec<Atom>, spacetime_indices: &mut Vec<usize>, spacetime_vec_index: &mut Vec<Option<usize>>, spacetime_data: &mut Vec<GravitonData>) {    
     // get mouse position (rounded to nearest integer for grid coordinates)
     let x = position.x.round();
     let y = position.y.round();
@@ -26,9 +33,18 @@ pub fn draw_selected_atom(position: &PhysicalPosition<f64>, simulation: &mut Vec
     if x >= 0.0 && y >= 0.0 && x < WIDTH as f64 && y < HEIGHT as f64 {
         let sim_index = get_sim_index(x as u32, y as u32);
         if !is_filled(sim_index, cell_to_vec_index) {
+
             // create selected atom at this position
             simulation[sim_index] = *selected_atom;
             mark_filled_cell(sim_index, filled_indices, cell_to_vec_index);
+
+            // check if a graviton exists on the spacetime layer
+            if !has_graviton(sim_index, spacetime_vec_index) {
+
+                // create graviton with starting parameters at this position
+                mark_spacetime_cell(sim_index, spacetime_indices, spacetime_vec_index, spacetime_data);
+                spacetime[sim_index] = Atom::Graviton;
+            }
         }
     }
 }
@@ -246,7 +262,80 @@ pub fn match_simulation(index: usize, simulation: &mut Vec<Atom>, filled_indices
             }
         }
         _ => {
-            println!("Attempted to update state on invalid target.")
+            println!("Attempted to update state on invalid target (matter layer).")
+        }
+    }
+}
+
+pub fn match_spacetime(index: usize, simulation: &mut Vec<Atom>, spacetime: &mut Vec<Atom>, spacetime_indices: &mut Vec<usize>, spacetime_vec_index: &mut Vec<Option<usize>>, spacetime_data: &mut Vec<GravitonData>) {
+    match spacetime[index] {
+        Atom::Graviton => {
+            // before checking rules, get data
+            let vec_index = spacetime_vec_index[index].unwrap();
+            let mut magnitude: u8 = 0;
+            let mut direction = spacetime_data[vec_index].direction;
+
+            // RULES GOALS
+            // 1) gravitons start at 100 magnitude
+            // 2) gravitons go up to 255 magnitude when fully surrounded by matter
+            // 3) gravitons go down to 0 magnitude when no longer supported by matter
+            // 4) graviton decay is natural and steady, a smooth ramp
+            // from the nearest matter to the edge of the gravity well
+            // 5) gravitons persist in gravity gradients when simulation is stable
+
+            // step 1: graviton looks for matter in its own cell
+            // +26 if yes
+            if simulation[index] != Atom::Empty && simulation[index] != Atom::Void {
+                magnitude = magnitude.saturating_add(26)
+            }
+
+            // step 2: graviton looks for matter in surrounding cells
+            // +18 per if yes
+            for cell in adjacent_cells(index) {
+                if simulation[cell] != Atom::Empty && simulation[cell] != Atom::Void {
+                    magnitude = magnitude.saturating_add(18)
+                }
+            }
+
+            // step 3: graviton looks at strength of surrounding gravitons
+            // set strength to no less than highest neighber - graviton_falloff
+            // set direction towards highest neighbor
+            for cell in adjacent_cells(index) {
+                if spacetime[cell] != Atom::Empty && spacetime[cell] != Atom::Void {
+                    let vec_index = spacetime_vec_index[cell];
+                    if magnitude < (spacetime_data[vec_index.unwrap()].magnitude) - GRAVITON_MINIMUM {
+                        magnitude = (spacetime_data[vec_index.unwrap()].magnitude) - GRAVITON_FALLOFF;
+                    }
+                }
+
+                // set direction towards highest neighbor here
+            }
+
+            // step 4: die if too weak
+            if magnitude < GRAVITON_MINIMUM {
+                spacetime[index] = Atom::Empty;
+                remove_spacetime_cell(index, spacetime_indices, spacetime_vec_index, spacetime_data);
+                return;
+            }
+
+            // step 5: set calculated magnitude to self
+            spacetime_data[vec_index].magnitude = magnitude;
+
+            // step 6: reproduce if strong enough
+            for cell in adjacent_cells(index) {
+                if spacetime[cell] == Atom::Empty {
+                    spacetime[cell] = Atom::Graviton;
+                    mark_spacetime_cell(cell, spacetime_indices, spacetime_vec_index, spacetime_data);          
+
+                    // overwrite default spacetime data values          
+                    let new_vec_index = spacetime_vec_index[cell].unwrap();
+                    spacetime_data[new_vec_index].magnitude = magnitude - GRAVITON_FALLOFF;
+                    spacetime_data[new_vec_index].direction = direction;
+                }
+            }
+        }
+        _ => {
+            println!("Attempted to update state on invalid target (spacetime layer).")
         }
     }
 }
@@ -299,4 +388,18 @@ fn index_s(index: usize) -> usize {
 /// Returns index of cell to the southeast (lower-right)
 fn index_se(index: usize) -> usize {
     index + (WIDTH + 3) as usize
+}
+
+/// returns an iterable list of all adjacent cells
+fn adjacent_cells(index: usize) -> [usize; 8] {
+    [
+        index_nw(index),
+        index_n(index),
+        index_ne(index),
+        index_w(index),
+        index_e(index),
+        index_sw(index),
+        index_s(index),
+        index_se(index),
+    ]
 }

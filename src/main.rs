@@ -14,15 +14,16 @@ mod constants;
 use crate::constants::{HEIGHT,WIDTH};
 
 mod simulation;
-use crate::simulation::{Atom,draw_selected_atom,match_simulation};
+use crate::simulation::{Atom,GravitonData,draw_selected_atom,match_simulation,match_spacetime};
 
 mod utilities;
-use crate::utilities::{get_pixel_index,get_random_fast_cell,get_random_filled_cell,get_sim_index};
+use crate::utilities::{get_pixel_index,get_random_fast_cell,get_random_filled_cell,get_sim_index,get_random_spacetime_cell};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // track the mouse position and click state
     let mut mouse_position: PhysicalPosition<f64> = PhysicalPosition { x: 0.0, y: 0.0 };
     let mut mouse_held = false;
+    let mut debug_view = false;
 
     // creates the window with winit and fills it with pixels
     let event_loop = EventLoop::new()?;
@@ -36,6 +37,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     
     // populates the pixels vec<u8> with an initial dark background
     // RGBA format: 4 bytes per pixel (Red, Green, Blue, Alpha)
+    // Alpha is initialized at game start, but never updated because
+    // pixels crate doesn't really use it.
     for y in 0..HEIGHT {
         for x in 0..WIDTH {
             let index = get_pixel_index(x, y);
@@ -98,6 +101,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut filled_indices_fast: Vec<usize> = Vec::new();
     let mut cell_to_vec_index_fast: Vec<Option<usize>> = vec![None; ((WIDTH + 2) * (HEIGHT + 2)) as usize];
 
+    // create the spacetime layer.  this uses almost identical logic as the matter layer, 
+    // but the only atoms that exist on in are void and gravitons
+    let mut spacetime: Vec<Atom> = vec![Atom::Empty; ((WIDTH + 2) * (HEIGHT + 2)) as usize];
+
+    let mut spacetime_indices: Vec<usize> = Vec::new();
+    let mut spacetime_vec_index: Vec<Option<usize>> = vec![None; ((WIDTH + 2) * (HEIGHT + 2)) as usize];
+
+    // gravitons carry data, which is stored here.  This vec is the same size as spacetime_indices
+    // the spacetime indices updating code also updates spacetime_data (but since the indexes)
+    // are the same, they share the same vec_index above
+    let mut spacetime_data: Vec<GravitonData> = Vec::new();
+
+    // create a border for spacetime
+    for y in 0..HEIGHT + 2 {
+        for x in 0..WIDTH + 2 {
+            let index = (y * (WIDTH + 2) + x) as usize;
+            if x == 0 {
+                spacetime[index] = Atom::Void;
+            } else if x == WIDTH + 1 {
+                spacetime[index] = Atom::Void;
+            } else if y == 0 {
+                spacetime[index] = Atom::Void;
+            } else if y == HEIGHT + 1 {
+                spacetime[index] = Atom::Void;
+            }
+        }
+    }
+
     // For selecting atoms with the keyboard
     let mut selected_atom = Atom::Sand;
 
@@ -131,13 +162,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 WindowEvent::CursorMoved { position, .. } => {
                     mouse_position = position;
                     if mouse_held == true {
-                        draw_selected_atom(&mouse_position, &mut simulation, &mut cell_to_vec_index, &mut filled_indices, &selected_atom);
+                        draw_selected_atom(&mouse_position, &mut simulation, &mut cell_to_vec_index, &mut filled_indices, &selected_atom, &mut spacetime, &mut spacetime_indices, &mut spacetime_vec_index, &mut spacetime_data);
                         detect_ui_click(&mouse_position, &mut pixel_data);
                     }
                 }
                 WindowEvent::MouseInput { state, .. } => {
                     if state == ElementState::Pressed {
-                        draw_selected_atom(&mouse_position, &mut simulation, &mut cell_to_vec_index, &mut filled_indices, &selected_atom);
+                        draw_selected_atom(&mouse_position, &mut simulation, &mut cell_to_vec_index, &mut filled_indices, &selected_atom, &mut spacetime, &mut spacetime_indices, &mut spacetime_vec_index, &mut spacetime_data);
                         detect_ui_click(&mouse_position, &mut pixel_data);
                         mouse_held = true
                     } else {
@@ -153,6 +184,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             winit::keyboard::PhysicalKey::Code(KeyCode::Digit2) => {
                                 selected_atom = Atom::Water
                             }
+                            winit::keyboard::PhysicalKey::Code(KeyCode::Digit0) => {
+                                debug_view = !debug_view;
+                            }
                             _ => {}
                         }
                     }
@@ -164,8 +198,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         
         // Updates the game state then tells winit to redraw as fast as possible
         Event::AboutToWait => {
+            update_spacetime(&mut simulation, &mut spacetime, &mut spacetime_indices, &mut spacetime_vec_index, &mut spacetime_data);            
             update_state(&mut simulation, &mut filled_indices, &mut cell_to_vec_index, &mut filled_indices_fast, &mut cell_to_vec_index_fast);
-            update_pixels(&mut simulation, &mut pixel_data);
+            
+            if !debug_view {
+                update_pixels(&mut simulation, &mut pixel_data);
+            } else {
+                draw_debug_pixels(&mut spacetime, &mut pixel_data, &mut spacetime_vec_index, &mut spacetime_data);
+            }
+
             window.request_redraw();       
         }
         
@@ -177,7 +218,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Ok(())
 }
 
-// Updates pixel buffer with simulation view (RGBA format)
+// Updates pixel buffer with simulation view (RGB format)
 fn update_pixels(simulation: &mut Vec<Atom>, pixel_data: &mut Vec<u8>) {
     for y in 0..HEIGHT {
         for x in 0..WIDTH {
@@ -185,29 +226,50 @@ fn update_pixels(simulation: &mut Vec<Atom>, pixel_data: &mut Vec<u8>) {
             let pixel_index = get_pixel_index(x, y);
             match simulation[sim_index] {
                 Atom::Empty => {
-                    pixel_data[pixel_index] = 22;
-                    pixel_data[pixel_index + 1] = 22;
-                    pixel_data[pixel_index + 2] = 22;
-                    pixel_data[pixel_index + 3] = 255;
+                    pixel_data[pixel_index] = 20;
+                    pixel_data[pixel_index + 1] = 20;
+                    pixel_data[pixel_index + 2] = 20;
                 },
                 Atom::Sand => {
                     pixel_data[pixel_index] = 190;
                     pixel_data[pixel_index + 1] = 160;
                     pixel_data[pixel_index + 2] = 110;
-                    pixel_data[pixel_index + 3] = 255;
                 },
                 Atom::Water | Atom::WestWater | Atom::EastWater => {
                     pixel_data[pixel_index] = 70;
                     pixel_data[pixel_index + 1] = 110;
                     pixel_data[pixel_index + 2] = 150;
-                    pixel_data[pixel_index + 3] = 255;
-                }
-                Atom::Void => {
-                    pixel_data[pixel_index] = 60;
-                    pixel_data[pixel_index + 1] = 30;
-                    pixel_data[pixel_index + 2] = 60;
-                    pixel_data[pixel_index + 3] = 255;
                 },
+                _ => {
+                    pixel_data[pixel_index] = 20;
+                    pixel_data[pixel_index + 1] = 20;
+                    pixel_data[pixel_index + 2] = 20;
+                }
+            }
+        }
+    }
+}
+
+// shows the gravitons in the simulation view
+fn draw_debug_pixels(spacetime: &mut Vec<Atom>, pixel_data: &mut Vec<u8>, spacetime_vec_index: &mut Vec<Option<usize>>, spacetime_data:&mut Vec<GravitonData>) {
+    for y in 0..HEIGHT {
+        for x in 0..WIDTH {
+            let sim_index = get_sim_index(x, y);
+            let pixel_index = get_pixel_index(x, y);
+
+            match spacetime[sim_index] {
+                Atom::Graviton => {
+                    let vec_index = spacetime_vec_index[sim_index].unwrap();
+                    let brightness = spacetime_data[vec_index].magnitude;
+                    pixel_data[pixel_index] = brightness;
+                    pixel_data[pixel_index + 1] = brightness;
+                    pixel_data[pixel_index + 2] = brightness;
+                },
+                _ => {
+                    pixel_data[pixel_index] = 20;
+                    pixel_data[pixel_index + 1] = 20;
+                    pixel_data[pixel_index + 2] = 20;
+                }
             }
         }
     }
@@ -224,6 +286,15 @@ fn update_state(simulation: &mut Vec<Atom>, filled_indices: &mut Vec<usize>, cel
     for _iteration in 0..(filled_indices_fast.len() * 3) {
         if let Some(index) = get_random_fast_cell(filled_indices_fast) {
             match_simulation(index, simulation, filled_indices, cell_to_vec_index, filled_indices_fast, cell_to_vec_index_fast);
+        }
+    }
+}
+
+// Updates spacetime state: processes all gravitons once
+fn update_spacetime(simulation: &mut Vec<Atom>, spacetime: &mut Vec<Atom>, spacetime_indices: &mut Vec<usize>, spacetime_vec_index: &mut Vec<Option<usize>>, spacetime_data:&mut Vec<GravitonData>) {
+    for _iteration in 0..spacetime_indices.len() {
+        if let Some(index) = get_random_spacetime_cell(spacetime_indices) {
+            match_spacetime(index, simulation, spacetime, spacetime_indices, spacetime_vec_index, spacetime_data);
         }
     }
 }
@@ -247,7 +318,7 @@ fn detect_ui_click(position: &PhysicalPosition<f64>, pixel_data: &mut Vec<u8>) {
 
 // this function sucks but I give up on figuring this out
 fn draw_basic_ui(pixel_data: &mut Vec<u8>, font: Font) {
-    let instructions = String::from("press 1 for sand, press 2 for water");
+    let instructions = String::from("press 1 for sand, press 2 for water, press 0 to show gravitons");
     let mut cursor_x = 10;
     let cursor_y = HEIGHT + 10;
     

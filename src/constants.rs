@@ -8,9 +8,8 @@ pub const WIDTH: u32 = 750;
 /// Height of the simulation grid and window in pixels
 pub const HEIGHT: u32 = 550;
 
-/// minimum magnitude value for a cell to be added to the
-/// gravity wells vector
-pub const GRAVITON_MINIMUM: f32 = 0.9;
+/// minimum magnitude value for a graviton to remain alive
+pub const GRAVITON_MINIMUM: u8 = 5;
 
-/// falloff for gravity wells per cell
-pub const GRAVITON_FALLOFF: f32 = 0.95;
+/// falloff for graviton magnitude per cell of distance
+pub const GRAVITON_FALLOFF: u8 = 1;
