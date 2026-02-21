@@ -1,4 +1,4 @@
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::cell::Cell;
 
 use crate::constants::WIDTH;
 
@@ -150,8 +150,8 @@ pub fn get_random_filled_cell(filled_indices: &Vec<usize>) -> Option<usize> {
         return None;
     }
     
-    // time-based random number generation and index generation
-    let random_number = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().subsec_nanos();
+    // XOR shift random number generation and index generation
+    let random_number = fast_random_u32();
     let random_filled_index = (random_number as usize) % filled_indices.len();
     
     Some(filled_indices[random_filled_index])
@@ -164,8 +164,8 @@ pub fn get_random_fast_cell(filled_indices_fast: &Vec<usize>) -> Option<usize> {
         return None;
     }
     
-    // time-based random number generation and index generation
-    let random_number = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().subsec_nanos();
+    // XOR shift random number generation and index generation
+    let random_number = fast_random_u32();
     let random_fast_index = (random_number as usize) % filled_indices_fast.len();
     
     Some(filled_indices_fast[random_fast_index])
@@ -174,4 +174,62 @@ pub fn get_random_fast_cell(filled_indices_fast: &Vec<usize>) -> Option<usize> {
 /// Checks if a cell is currently filled (tracked in the filled_indices system)
 pub fn is_filled(sim_index: usize, cell_to_vec_index: &Vec<Option<usize>>) -> bool {
     cell_to_vec_index[sim_index].is_some()
+}
+
+thread_local! {
+    static RNG: Cell<u64> = Cell::new(0x123456789ABCDEF);
+}
+
+pub fn fast_random_u32() -> u32 {
+    let mut x = RNG.get();
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    RNG.set(x);
+    x as u32
+}
+
+pub fn fast_random_range(n: u32) -> u32 {
+    (fast_random_u32() as u64 * n as u64 >> 32) as u32
+}
+
+pub fn mark_gravity_well(index: usize, gravity_wells: &mut Vec<usize>, gravity_wells_vec_index: &mut Vec<Option<usize>>) {
+    // don't add if already marked
+    if gravity_wells_vec_index[index].is_some() {
+        return;
+    }
+    
+    // add to gravity_wells and record position
+    gravity_wells_vec_index[index] = Some(gravity_wells.len());
+    gravity_wells.push(index);
+}
+
+pub fn remove_gravity_well(grav_index: usize, gravity_wells: &mut Vec<usize>, gravity_wells_vec_index: &mut Vec<Option<usize>>) {
+    // get position in gravity_wells, skip operation if already empty
+    let index = match gravity_wells_vec_index[grav_index] {
+        Some(x) => x,
+        None => return,
+    };
+    
+    // remove using swap_remove (O(1) operation)
+    gravity_wells.swap_remove(index);
+    gravity_wells_vec_index[grav_index] = None;
+    
+    // update the cell that got swapped in (it now has a new position)
+    if index < gravity_wells.len() {
+        let swapped_grav_index = gravity_wells[index];
+        gravity_wells_vec_index[swapped_grav_index] = Some(index);
+    }
+}
+
+pub fn get_random_gravity_well(gravity_wells: &mut Vec<usize>) -> Option<usize> {
+    if gravity_wells.is_empty() {
+        return None;
+    }
+    
+    // XOR shift random number generation and index generation
+    let random_number = fast_random_u32();
+    let random_grav_index = (random_number as usize) % gravity_wells.len();
+    
+    Some(gravity_wells[random_grav_index])
 }

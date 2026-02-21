@@ -1,4 +1,4 @@
-//external crates
+// external crates
 use fontdue::Font;
 
 use pixels::{Pixels, SurfaceTexture};
@@ -11,13 +11,13 @@ use winit::window::WindowBuilder;
 
 // modules
 mod constants;
-use crate::constants::{HEIGHT,WIDTH};
+use crate::constants::{HEIGHT,WIDTH,GRAVITY_WELL_MINIMUM,GRAVITY_FALLOFF,MAGNITUDE_MINIMUM};
 
 mod simulation;
 use crate::simulation::{Atom,draw_selected_atom,match_simulation};
 
 mod utilities;
-use crate::utilities::{get_pixel_index,get_random_fast_cell,get_random_filled_cell,get_sim_index};
+use crate::utilities::{get_pixel_index,get_random_fast_cell,get_random_filled_cell,get_sim_index,fast_random_range,mark_gravity_well,remove_gravity_well,get_random_gravity_well};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // track the mouse position and click state
@@ -107,6 +107,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // draws the UI
     draw_basic_ui(&mut pixel_data, font);
+
+    // create the spacetime layer. spacetime uses x and y directly, no border
+    // spacetime magnitude and direction are handled seperately
+    // spacetime direction is a clockwise 45 degree rotation per increment, so 
+    // 0 points SOUTH, 1 points SOUTHWEST, 2 points WEST, and so on
+    // The purpose of having two spacetime magnitudes is to allow us to perform
+    // a blending operation
+    let mut spacetime_magnitude_0: Vec<f32> = vec![0.0; ((WIDTH) * (HEIGHT)) as usize];
+    let mut spacetime_magnitude_1: Vec<f32> = vec![0.0; ((WIDTH) * (HEIGHT)) as usize];
+    let mut spacetime_direction: Vec<u8> = vec![0; ((WIDTH) * (HEIGHT)) as usize];
+
+    // These two functions follow the same pattern as filled_indices, 
+    // our "falloff" algorithm is expensive, so we only update it for
+    // gravity wells that are large enough to matter
+    let mut gravity_wells: Vec<usize> = Vec::new();
+    let mut gravity_wells_vec_index: Vec<Option<usize>> = vec![None; ((WIDTH) * (HEIGHT)) as usize];
     
     // The event loop that handles all window events and game state updates
     event_loop.run(|event, elwt| {
@@ -164,6 +180,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         
         // Updates the game state then tells winit to redraw as fast as possible
         Event::AboutToWait => {
+            update_spacetime(&simulation, &mut spacetime_magnitude_0, &mut spacetime_magnitude_1, &mut spacetime_direction, &mut gravity_wells, &mut gravity_wells_vec_index);
             update_state(&mut simulation, &mut filled_indices, &mut cell_to_vec_index, &mut filled_indices_fast, &mut cell_to_vec_index_fast);
             update_pixels(&mut simulation, &mut pixel_data);
             window.request_redraw();       
@@ -226,6 +243,54 @@ fn update_state(simulation: &mut Vec<Atom>, filled_indices: &mut Vec<usize>, cel
             match_simulation(index, simulation, filled_indices, cell_to_vec_index, filled_indices_fast, cell_to_vec_index_fast);
         }
     }
+}
+
+fn update_spacetime(simulation: &Vec<Atom>, spacetime_magnitude_0: &mut Vec<f32>, spacetime_magnitude_1: &mut Vec<f32>, spacetime_direction: &mut Vec<u8>, gravity_wells: &mut Vec<usize>, gravity_wells_vec_index: &mut Vec<Option<usize>>) {
+    // we follow the movable feast machine pattern here too
+    // but we must check empty cells, not just filled
+    for _iteration in 0..(HEIGHT * WIDTH) {
+        // we skip checking the borders to avoid OOB issues
+        let x = fast_random_range(WIDTH - 2) + 1;
+        let y = fast_random_range(HEIGHT - 2) + 1;
+        let mut magnitude_counter: f32 = 0.0;
+
+        // then we check all of the adjacent indexes and the current cell,
+        // and add 0.1 to the magnitude for each full cell we find
+        for x in x - 1..=x + 1 {
+            for y in y - 1..=y + 1 {
+                let sim_index = get_sim_index(x, y);
+                if simulation[sim_index] != Atom::Empty {
+                    magnitude_counter += 0.1
+                }
+            }
+        }
+
+        // mark a gravity well if it is significant
+        spacetime_magnitude_0[(y * WIDTH + x) as usize] = magnitude_counter;
+        if magnitude_counter >= MAGNITUDE_MINIMUM {
+            mark_gravity_well((y * WIDTH + x) as usize, gravity_wells, gravity_wells_vec_index);
+        } else {
+            remove_gravity_well((y * WIDTH + x) as usize, gravity_wells, gravity_wells_vec_index);
+        }
+    }
+
+    // after calculating our base magnitude values, we have to 
+    // "blur" them to make them spread out more than one cell
+    // MFM pattern here tooooooo
+    for _iteration in 0..gravity_wells.len() {
+        if let Some(index) = get_random_gravity_well(gravity_wells) {
+            let mut current_index = index;
+            let mut gravity_added = spacetime_magnitude_0[index];
+
+            // loop, increasing the x and y values, stopping when
+            // you hit a boundary or go under the minimum magnitude
+            
+
+            // loop, decreasing the x and y values, stopping when
+            // you hit a boundary or go under the minimum magnitude
+        }   
+    }    
+
 }
 
 fn detect_ui_click(position: &PhysicalPosition<f64>, pixel_data: &mut Vec<u8>) {    

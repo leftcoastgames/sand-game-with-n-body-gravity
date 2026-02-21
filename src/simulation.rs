@@ -1,11 +1,9 @@
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use winit::dpi::PhysicalPosition;
 
 use crate::constants::HEIGHT;
 use crate::constants::WIDTH;
 
-use crate::utilities::{is_filled,move_fast_cell,move_filled_cell,mark_fast_cell,remove_fast_cell,get_sim_index,mark_filled_cell,};
+use crate::utilities::{is_filled,move_fast_cell,move_filled_cell,mark_fast_cell,remove_fast_cell,get_sim_index,mark_filled_cell,fast_random_u32,fast_random_range};
 
 /// Atom types that can exist in the simulation
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,8 +56,8 @@ pub fn match_simulation(index: usize, simulation: &mut Vec<Atom>, filled_indices
                 simulation[index_se(index)] = Atom::Sand;
                 move_filled_cell(index, index_se(index), filled_indices, cell_to_vec_index)
 
-            // Rule 4: Density - sand sinks through water (33% chance)
-            } else if SystemTime::now().duration_since(UNIX_EPOCH).unwrap().subsec_nanos() % 3 == 0 {
+            // Rule 4: Density - sand sinks through water (25% chance)
+            } else if fast_random_range(4) == 0 {
                 if simulation[index_s(index)] == Atom::Water || simulation[index_s(index)] == Atom::EastWater || simulation[index_s(index)] == Atom::WestWater {
                     let target = simulation[index_s(index)];
                     simulation[index] = target;
@@ -71,8 +69,8 @@ pub fn match_simulation(index: usize, simulation: &mut Vec<Atom>, filled_indices
 
             // Rules 5 & 6: Density with spreading - sand sinks through water diagonally (33% chance, 50/50 direction)
             // direction choice is required here, despite not being used elsewhere, because the 33% chance mechanic causes a massive west-movement bias without it
-            } else if SystemTime::now().duration_since(UNIX_EPOCH).unwrap().subsec_nanos() % 3 == 0 {
-                if SystemTime::now().duration_since(UNIX_EPOCH).unwrap().subsec_nanos() % 2 == 0 {
+            } else if fast_random_range(3) == 0 {
+                if fast_random_range(2) == 0 {
                     // Try southwest diagonal
                     if simulation[index_sw(index)] == Atom::Water || simulation[index_sw(index)] == Atom::EastWater || simulation[index_sw(index)] == Atom::WestWater {
                         let target = simulation[index_sw(index)];

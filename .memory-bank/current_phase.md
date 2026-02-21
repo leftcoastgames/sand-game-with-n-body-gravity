@@ -1,57 +1,17 @@
-GENERAL IMPLEMENTATION PLAN:
+EVERYTHING HAS CHANGED
 
-    Phase 1: Hardcoded Sand and Water
+GRAVITY WILL BE A SECOND, INVISIBLE CELLULAR AUTOMATA RUNNING IN PARALLEL TO THE FIRST
 
-    - Just functions, no rule structure
-    - Get sand falling working
-    - Get water flowing
-    
-    Between Phases 1 & 2: Baseline CA + Spacetime
+I will copy the existing, functional and efficient logic from the existing simulation module, and then I'll have two truly parallel layers to the CA - the matter layer (visible atoms) and the spacetime layer (invisible gravitons).  What's more, I can import more of the logic from the Movable Feast Machine here - instead of trying to implement a perfect simulation, I will program "gravitons", which simply give their "best effort" when they get checked.  This is extremely in line with the durable computing concept that the MFM is meant to demonstrate, and highly compatible with cellular automatas.
 
-    - Complete baseline implementation of CA
-        - GUI for showing available atoms
-        - input handling for selecting atoms
-    - Implement is_liquid (liquids process 
-    approx 8x more frequently than solids)
-    - Implement Spacetime
-        - enum/impl direction
-        - struct curvature (magnitude f32, Direction)
-        - struct spacetime (vec of curvatures)
-        - impl spacetime (update magnitudes, update directions, get direction)
-        - fn execute_rule_with_spacetime
+Instead of calculating curvature direction and magnitude, I will define a new atom, the graviton.  Gravitons carry bits of data - their magnitude and direction - and exist on the spacetime layer, which is the same size as the simulation layer, but only contains gravitons and a void boundary.
 
-    Phase 2: Minimal Rule Structure
+When a graviton takes its turn, it first checks for life.  If there is an atom in the same index in the simulation vector, or if it is adjacent to another graviton with a higher magnitude, then it stays alive.  Else, it dies.
 
-    - Define `Rule`, `RuleGrid` (HashMap)
-    - Implement `can_apply` and `apply` (struct/impl compiledrule)
-    - Create sand rules programmatically (Element struct)
-    - Calculate hashmaps at startup (part of compiledrule)
-    - Calculate rotated hashmaps (struct rotatedrule)
+If a graviton stays alive, it next checks if it should reproduce.  Gravitons reproduce if they have a magnitude above the gravity well threshold, filling every adjacent and empty cell in the spacetime layer with more gravitons that have an initial magnitude lower than the creating graviton's magnitude, based on the gravity falloff value.
 
-    Phase 3: Advanced Rules
+Next, the graviton checks if it should change its magnitude value.  It does this by reading the magnitudes of all of the gravitons in its event window (the 3x3 square around itself), and deciding if it should increase or decrease.  A graviton's magnitude should increase if it is surrounded on most of its sides by stronger gravitons, and decrease if most of its neighbors are weaker.  A graviton that does below the gravity threshold dies.
 
-    - Add `RuleScope` for random selection (struct)
-    - Implement `any(x)`, `any(y)` (Rulescope::Modifiers)
-    - Handle rule order (implement rulescope to element struct)
+The final thing a graviton does when it is checked is fix its curvature value to point towards the neighbor with the highest magnitude value.  If the graviton realizes that *it* is the one with the highest magnitude, then it doesn't set a direction (later, when I add atom rule rotations, atoms will evaluate in a totally random direction if no direction is provided, although it will be likely that such an atom is buried on all sides and can't do much).
 
-    Phase 4: Basic Parser (struct/impl ruleparser, creates a compiledrule based on input file)
-
-    - `element name { }` syntax
-    - `given` declarations for element refs
-    - Parse `@ => _` style rules
-    - Handle whitespace-based layout
-    - Parse `=>` separator
-
-    Between phases 4 and 5:
-
-    - add many more atoms with basic rules
-    - performance improvements (parallelism?)
-    - other things probably
-
-    Phase 5: Full "SpaceTode-R" Language Support
-
-    - All keywords and modifiers
-    - Inline Rust for defining custom behavior
-    - This phase may take many, many patches to complete,
-    since SpaceTode has a lot of features, and is 
-    therefore not intended to be done all at once
+As a CA is defined by emergent behavior I expect that I haven't thought of everything and it's entirely possible that this won't work at all, but I am 100% commited to this approach now, it sounds so cool.
