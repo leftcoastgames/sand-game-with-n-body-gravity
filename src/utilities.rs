@@ -1,6 +1,6 @@
 use std::cell::Cell;
 
-use crate::constants::WIDTH;
+use crate::constants::{WIDTH,BORDER};
 use crate::simulation::GravitonData;
 
 /*
@@ -16,14 +16,14 @@ use crate::simulation::GravitonData;
         }
     }
     
-    Note: get_sim_index adds a 1-cell border offset to account for the void border around
-    the simulation, while get_pixel_index does not (since the pixel buffer has no border).
+    Note: get_sim_index adds BORDER to account for the BORDER around
+    the simulation, while get_pixel_index does not (since the pixel buffer has no BORDER).
 */
 
 /// Converts x,y grid coordinates to simulation array index
-/// Accounts for the 1-cell void border around the simulation
+/// Accounts for the BORDER around the simulation
 pub fn get_sim_index(x: u32, y: u32) -> usize {
-    ((y + 1) * (WIDTH + 2) + (x + 1)) as usize
+    ((y + BORDER) * (WIDTH + BORDER * 2) + (x + BORDER)) as usize
 }
 
 /// Converts x,y pixel coordinates to pixel buffer index
@@ -266,29 +266,29 @@ pub fn get_random_spacetime_cell(spacetime_indices: &Vec<usize>) -> Option<usize
 
 // Get dx component from simulation/spacetime indices
 pub fn direction_to_dx(from: usize, to: usize) -> i16 {
-    let from_x = from as i16 % (WIDTH + 2) as i16;
-    let to_x = to as i16 % (WIDTH + 2) as i16;
+    let from_x = from as i16 % (WIDTH + BORDER * 2) as i16;
+    let to_x = to as i16 % (WIDTH + BORDER * 2) as i16;
     (to_x - from_x).signum()
 }
 
 // Get dy component from simulation/spacetime indices  
 pub fn direction_to_dy(from: usize, to: usize) -> i16 {
-    let from_y = from as i16 / (WIDTH + 2) as i16;
-    let to_y = to as i16 / (WIDTH + 2) as i16;
+    let from_y = from as i16 / (WIDTH + BORDER * 2) as i16;
+    let to_y = to as i16 / (WIDTH + BORDER * 2) as i16;
     (to_y - from_y).signum()
 }
 
 // Convert dx, dy to direction code (1-8)
 pub fn vector_to_direction(dx: i16, dy: i16) -> Option<u8> {
     match (dx, dy) {
-        (0, 1) => Some(0),   // South
-        (-1, 1) => Some(1),  // Southwest
-        (-1, 0) => Some(2),  // West
-        (-1, -1) => Some(3), // Northwest
-        (0, -1) => Some(4),  // North
-        (1, -1) => Some(5),  // Northeast
-        (1, 0) => Some(6),  // East
-        (1, 1) => Some(7),   // Southeast
-        _ => None,           // Vectors cancelled out (or invalid)
+        (0, 1) => Some(0),
+        (-1, 1) => Some(1),
+        (-1, 0) => Some(2),
+        (-1, -1) => Some(3),
+        (0, -1) => Some(4),
+        (1, -1) => Some(5),
+        (1, 0) => Some(6),
+        (1, 1) => Some(7),
+        _ => None,
     }
 }

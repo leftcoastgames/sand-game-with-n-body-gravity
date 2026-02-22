@@ -9,7 +9,17 @@ pub const WIDTH: u32 = 750;
 pub const HEIGHT: u32 = 550;
 
 /// minimum magnitude value for a graviton to remain alive
-pub const GRAVITON_MINIMUM: u8 = 5;
+pub const GRAVITON_MINIMUM: u8 = 100;
 
 /// falloff for graviton magnitude per cell of distance
 pub const GRAVITON_FALLOFF: u8 = 1;
+
+/// "low" magnitude threshold, below this down is random
+pub const MAGNITUDE_THRESHOLD: u8 = 150;
+
+/// "high" magnitude threshold, above this down is deterministic
+pub const EVENT_HORIZON: u8 = 200;
+
+/// width of void border around edge of simulation
+/// must be at least as thick as furthest rule check for safety
+pub const BORDER: u32 = 5;

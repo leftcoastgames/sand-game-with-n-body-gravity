@@ -11,7 +11,7 @@ use winit::window::WindowBuilder;
 
 // modules
 mod constants;
-use crate::constants::{HEIGHT,WIDTH};
+use crate::constants::{HEIGHT,WIDTH,BORDER};
 
 mod simulation;
 use crate::simulation::{Atom,GravitonData,draw_selected_atom,match_simulation,match_spacetime};
@@ -62,18 +62,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // creates the logical array to store atoms, filling it with empty and then drawing void around the edges
-    let mut simulation: Vec<Atom> = vec![Atom::Empty; ((WIDTH + 2) * (HEIGHT + 2)) as usize];
+    let mut simulation: Vec<Atom> = vec![Atom::Empty; ((WIDTH + BORDER * 2) * (HEIGHT + BORDER * 2)) as usize];
 
-    for y in 0..HEIGHT + 2 {
-        for x in 0..WIDTH + 2 {
-            let index = (y * (WIDTH + 2) + x) as usize;
-            if x == 0 {
+    for y in 0..HEIGHT + BORDER * 2 {
+        for x in 0..WIDTH + BORDER * 2 {
+            let index = (y * (WIDTH + BORDER * 2) + x) as usize;
+            if x <= BORDER {
                 simulation[index] = Atom::Void;
-            } else if x == WIDTH + 1 {
+            } else if x >= WIDTH + BORDER {
                 simulation[index] = Atom::Void;
-            } else if y == 0 {
+            } else if y <= BORDER {
                 simulation[index] = Atom::Void;
-            } else if y == HEIGHT + 1 {
+            } else if y >= HEIGHT + BORDER {
                 simulation[index] = Atom::Void;
             }
         }
@@ -94,36 +94,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
           cell_to_vec_index using the sim index
     */
     let mut filled_indices: Vec<usize> = Vec::new();
-    let mut cell_to_vec_index: Vec<Option<usize>> = vec![None; ((WIDTH + 2) * (HEIGHT + 2)) as usize];
+    let mut cell_to_vec_index: Vec<Option<usize>> = vec![None; ((WIDTH + BORDER * 2) * (HEIGHT + BORDER * 2)) as usize];
 
     // These register atoms that I want to move FAST, like flowing liquids. Fast atoms get 
     // extra passes per frame. They use almost identical functions to the regular filled indices.
     let mut filled_indices_fast: Vec<usize> = Vec::new();
-    let mut cell_to_vec_index_fast: Vec<Option<usize>> = vec![None; ((WIDTH + 2) * (HEIGHT + 2)) as usize];
+    let mut cell_to_vec_index_fast: Vec<Option<usize>> = vec![None; ((WIDTH + BORDER * 2) * (HEIGHT + BORDER * 2)) as usize];
 
     // create the spacetime layer.  this uses almost identical logic as the matter layer, 
     // but the only atoms that exist on in are void and gravitons
-    let mut spacetime: Vec<Atom> = vec![Atom::Empty; ((WIDTH + 2) * (HEIGHT + 2)) as usize];
+    let mut spacetime: Vec<Atom> = vec![Atom::Empty; ((WIDTH + BORDER * 2) * (HEIGHT + BORDER * 2)) as usize];
 
     let mut spacetime_indices: Vec<usize> = Vec::new();
-    let mut spacetime_vec_index: Vec<Option<usize>> = vec![None; ((WIDTH + 2) * (HEIGHT + 2)) as usize];
+    let mut spacetime_vec_index: Vec<Option<usize>> = vec![None; ((WIDTH + BORDER * 2) * (HEIGHT + BORDER * 2)) as usize];
 
     // gravitons carry data, which is stored here.  This vec is the same size as spacetime_indices
     // the spacetime indices updating code also updates spacetime_data (but since the indexes)
     // are the same, they share the same vec_index above
     let mut spacetime_data: Vec<GravitonData> = Vec::new();
 
-    // create a border for spacetime
-    for y in 0..HEIGHT + 2 {
-        for x in 0..WIDTH + 2 {
-            let index = (y * (WIDTH + 2) + x) as usize;
-            if x == 0 {
+    // create a BORDER for spacetime
+    for y in 0..HEIGHT + BORDER * 2 {
+        for x in 0..WIDTH + BORDER * 2 {
+            let index = (y * (WIDTH + BORDER * 2) + x) as usize;
+            if x <= BORDER {
                 spacetime[index] = Atom::Void;
-            } else if x == WIDTH + 1 {
+            } else if x >= WIDTH + BORDER {
                 spacetime[index] = Atom::Void;
-            } else if y == 0 {
+            } else if y <= BORDER {
                 spacetime[index] = Atom::Void;
-            } else if y == HEIGHT + 1 {
+            } else if y >= HEIGHT + BORDER {
                 spacetime[index] = Atom::Void;
             }
         }
@@ -199,7 +199,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // Updates the game state then tells winit to redraw as fast as possible
         Event::AboutToWait => {
             update_spacetime(&mut simulation, &mut spacetime, &mut spacetime_indices, &mut spacetime_vec_index, &mut spacetime_data);            
-            update_state(&mut simulation, &mut filled_indices, &mut cell_to_vec_index, &mut filled_indices_fast, &mut cell_to_vec_index_fast);
+            update_state(&mut simulation, &mut filled_indices, &mut cell_to_vec_index, &mut filled_indices_fast, &mut cell_to_vec_index_fast, &mut spacetime_vec_index, &mut spacetime_data);
             
             if !debug_view {
                 update_pixels(&mut simulation, &mut pixel_data);
@@ -330,16 +330,16 @@ fn draw_debug_pixels(spacetime: &mut Vec<Atom>, pixel_data: &mut Vec<u8>, spacet
 }
 
 // Updates simulation state: processes all filled cells once, and fast cells 3 times per frame
-fn update_state(simulation: &mut Vec<Atom>, filled_indices: &mut Vec<usize>, cell_to_vec_index: &mut Vec<Option<usize>>, filled_indices_fast: &mut Vec<usize>, cell_to_vec_index_fast: &mut Vec<Option<usize>>) {
+fn update_state(simulation: &mut Vec<Atom>, filled_indices: &mut Vec<usize>, cell_to_vec_index: &mut Vec<Option<usize>>, filled_indices_fast: &mut Vec<usize>, cell_to_vec_index_fast: &mut Vec<Option<usize>>, spacetime_vec_index: &mut Vec<Option<usize>>, spacetime_data:&mut Vec<GravitonData>) {
     for _iteration in 0..filled_indices.len() {
         if let Some(index) = get_random_filled_cell(filled_indices){
-            match_simulation(index, simulation, filled_indices, cell_to_vec_index, filled_indices_fast, cell_to_vec_index_fast);
+            match_simulation(index, simulation, filled_indices, cell_to_vec_index, filled_indices_fast, cell_to_vec_index_fast, spacetime_vec_index, spacetime_data);
         }
     }
 
     for _iteration in 0..(filled_indices_fast.len() * 3) {
         if let Some(index) = get_random_fast_cell(filled_indices_fast) {
-            match_simulation(index, simulation, filled_indices, cell_to_vec_index, filled_indices_fast, cell_to_vec_index_fast);
+            match_simulation(index, simulation, filled_indices, cell_to_vec_index, filled_indices_fast, cell_to_vec_index_fast, spacetime_vec_index, spacetime_data);
         }
     }
 }

@@ -1,6 +1,6 @@
 use winit::dpi::PhysicalPosition;
 
-use crate::constants::{GRAVITON_FALLOFF,GRAVITON_MINIMUM,HEIGHT,WIDTH};
+use crate::constants::{BORDER,MAGNITUDE_THRESHOLD,EVENT_HORIZON,GRAVITON_FALLOFF,GRAVITON_MINIMUM,HEIGHT,WIDTH};
 
 use crate::utilities::{direction_to_dx,direction_to_dy,vector_to_direction,mark_spacetime_cell, remove_spacetime_cell,is_filled,move_fast_cell,move_filled_cell,mark_fast_cell,remove_fast_cell,get_sim_index,mark_filled_cell,fast_random_range,has_graviton};
 
@@ -14,6 +14,40 @@ pub enum Atom {
     WestWater,
     Graviton,
     Void,
+}
+
+// directional offsets for rotation logic   
+pub const DIRECTION_OFFSETS: [(i16, i16); 8] = [
+    (0, 1),
+    (-1, 1),
+    (-1, 0),
+    (-1, -1),
+    (0, -1),
+    (1, -1),
+    (1, 0),
+    (1, 1),
+];
+
+// precomputed rotation offsets for each direction
+struct RotationData {
+    rotation: u8, 
+    rotated_offsets: [(i16, i16); 8]
+}
+
+impl RotationData {
+    fn new(rotation: u8) -> Self {
+        let mut rotated_offsets = [(0i16, 0i16); 8];
+        for (i, &offset) in DIRECTION_OFFSETS.iter().enumerate() {
+            let rotated_dir = (i as u8 + rotation) % 8;
+            rotated_offsets[i] = DIRECTION_OFFSETS[rotated_dir as usize];
+        }
+        RotationData { rotation, rotated_offsets }
+    }
+    
+    fn rotated_index(&self, index: usize, direction: u8) -> usize {
+    let (dx, dy) = self.rotated_offsets[direction as usize];
+    (index as i64 + dx as i64 + dy as i64 * (WIDTH + BORDER * 2) as i64) as usize
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -52,34 +86,63 @@ pub fn draw_selected_atom(position: &PhysicalPosition<f64>, simulation: &mut Vec
 /// Processes all cellular automata rules for the atom at the given index
 /// This is the core simulation update function that applies movement rules
 /// based on the atom type and neighboring cells
-pub fn match_simulation(index: usize, simulation: &mut Vec<Atom>, filled_indices: &mut Vec<usize>, cell_to_vec_index: &mut Vec<Option<usize>>, filled_indices_fast: &mut Vec<usize>, cell_to_vec_index_fast: &mut Vec<Option<usize>>) {
+pub fn match_simulation(index: usize, simulation: &mut Vec<Atom>, filled_indices: &mut Vec<usize>, cell_to_vec_index: &mut Vec<Option<usize>>, filled_indices_fast: &mut Vec<usize>, cell_to_vec_index_fast: &mut Vec<Option<usize>>, spacetime_vec_index: &mut Vec<Option<usize>>, spacetime_data: &mut Vec<GravitonData>) {
+    // Extract rotation once at the start
+    let rotation = if let Some(vec_idx) = spacetime_vec_index[index] {
+        let graviton_data = spacetime_data[vec_idx];
+        let magnitude = graviton_data.magnitude;
+        let base_direction = graviton_data.direction.unwrap_or(fast_random_range(8) as u8);
+        
+        // Low magnitude: completely random
+        if magnitude < MAGNITUDE_THRESHOLD {
+            fast_random_range(8) as u8
+
+        // Medium magnitude: biased toward base direction
+        } else if magnitude < EVENT_HORIZON {
+            if fast_random_range(10) < 5 {
+                base_direction
+            } else {
+                fast_random_range(8) as u8
+            }
+
+        // High magnitude: deterministic
+        } else {
+            base_direction
+        }
+    } else {
+        fast_random_range(8) as u8
+    };
+
+    
+    let rdata = RotationData::new(rotation);
+    
     match simulation[index] {
         Atom::Sand => {
-            // Rule 1: Gravity - sand falls vertically into empty space below
-            if simulation[index_s(index)] == Atom::Empty {
+            // Rule 1: Gravity
+            if simulation[rdata.rotated_index(index, 0)] == Atom::Empty {
                 simulation[index] = Atom::Empty;
-                simulation[index_s(index)] = Atom::Sand;
-                move_filled_cell(index, index_s(index), filled_indices, cell_to_vec_index)
+                simulation[index_s(index, &rdata)] = Atom::Sand;
+                move_filled_cell(index, index_s(index, &rdata), filled_indices, cell_to_vec_index)
 
             // Rules 2 & 3: Gravity with spreading - sand slides diagonally into empty space
-            } else if simulation[index_sw(index)] == Atom::Empty {
+            } else if simulation[index_sw(index, &rdata)] == Atom::Empty {
                 simulation[index] = Atom::Empty;
-                simulation[index_sw(index)] = Atom::Sand;
-                move_filled_cell(index, index_sw(index), filled_indices, cell_to_vec_index)
+                simulation[index_sw(index, &rdata)] = Atom::Sand;
+                move_filled_cell(index, index_sw(index, &rdata), filled_indices, cell_to_vec_index)
                 
-            } else if simulation[index_se(index)] == Atom::Empty {
+            } else if simulation[index_se(index, &rdata)] == Atom::Empty {
                 simulation[index] = Atom::Empty;
-                simulation[index_se(index)] = Atom::Sand;
-                move_filled_cell(index, index_se(index), filled_indices, cell_to_vec_index)
+                simulation[index_se(index, &rdata)] = Atom::Sand;
+                move_filled_cell(index, index_se(index, &rdata), filled_indices, cell_to_vec_index)
 
             // Rule 4: Density - sand sinks through water (25% chance)
             } else if fast_random_range(4) == 0 {
-                if simulation[index_s(index)] == Atom::Water || simulation[index_s(index)] == Atom::EastWater || simulation[index_s(index)] == Atom::WestWater {
-                    let target = simulation[index_s(index)];
+                if simulation[index_s(index, &rdata)] == Atom::Water || simulation[index_s(index, &rdata)] == Atom::EastWater || simulation[index_s(index, &rdata)] == Atom::WestWater {
+                    let target = simulation[index_s(index, &rdata)];
                     simulation[index] = target;
-                    simulation[index_s(index)] = Atom::Sand;
+                    simulation[index_s(index, &rdata)] = Atom::Sand;
                     if target != Atom::Water {
-                        move_fast_cell(index_s(index), index, filled_indices_fast, cell_to_vec_index_fast)
+                        move_fast_cell(index_s(index, &rdata), index, filled_indices_fast, cell_to_vec_index_fast)
                     }
                 }
 
@@ -88,112 +151,112 @@ pub fn match_simulation(index: usize, simulation: &mut Vec<Atom>, filled_indices
             } else if fast_random_range(3) == 0 {
                 if fast_random_range(2) == 0 {
                     // Try southwest diagonal
-                    if simulation[index_sw(index)] == Atom::Water || simulation[index_sw(index)] == Atom::EastWater || simulation[index_sw(index)] == Atom::WestWater {
-                        let target = simulation[index_sw(index)];
+                    if simulation[index_sw(index, &rdata)] == Atom::Water || simulation[index_sw(index, &rdata)] == Atom::EastWater || simulation[index_sw(index, &rdata)] == Atom::WestWater {
+                        let target = simulation[index_sw(index, &rdata)];
                         simulation[index] = target;
-                        simulation[index_sw(index)] = Atom::Sand;
+                        simulation[index_sw(index, &rdata)] = Atom::Sand;
                         if target != Atom::Water {
-                            move_fast_cell(index_sw(index), index, filled_indices_fast, cell_to_vec_index_fast)
+                            move_fast_cell(index_sw(index, &rdata), index, filled_indices_fast, cell_to_vec_index_fast)
                         }
                     }
                     
-                } else if simulation[index_se(index)] == Atom::Water || simulation[index_se(index)] == Atom::EastWater || simulation[index_se(index)] == Atom::WestWater {
+                } else if simulation[index_se(index, &rdata)] == Atom::Water || simulation[index_se(index, &rdata)] == Atom::EastWater || simulation[index_se(index, &rdata)] == Atom::WestWater {
                     // Try southeast diagonal
-                    let target = simulation[index_se(index)];
+                    let target = simulation[index_se(index, &rdata)];
                     simulation[index] = target;
-                    simulation[index_se(index)] = Atom::Sand;
+                    simulation[index_se(index, &rdata)] = Atom::Sand;
                     if target != Atom::Water {
-                        move_fast_cell(index_se(index), index, filled_indices_fast, cell_to_vec_index_fast)
+                        move_fast_cell(index_se(index, &rdata), index, filled_indices_fast, cell_to_vec_index_fast)
                     }
                 }
             }
         }
         Atom::Water => {
             // Rule 1: Gravity - water falls vertically into empty space below
-            if simulation[index_s(index)] == Atom::Empty {
+            if simulation[index_s(index, &rdata)] == Atom::Empty {
                 simulation[index] = Atom::Empty;
-                simulation[index_s(index)] = Atom::Water;
-                move_filled_cell(index, index_s(index), filled_indices, cell_to_vec_index)
+                simulation[index_s(index, &rdata)] = Atom::Water;
+                move_filled_cell(index, index_s(index, &rdata), filled_indices, cell_to_vec_index)
 
             // Rules 2 & 3: Gravity with spreading - water slides diagonally into empty space
             // Becomes directional water (EastWater or WestWater) to enable faster horizontal flow
-            } else if simulation[index_sw(index)] == Atom::Empty {
+            } else if simulation[index_sw(index, &rdata)] == Atom::Empty {
                 simulation[index] = Atom::Empty;
-                simulation[index_sw(index)] = Atom::WestWater;
-                move_filled_cell(index, index_sw(index), filled_indices, cell_to_vec_index);
-                mark_fast_cell(index_sw(index), filled_indices_fast, cell_to_vec_index_fast);
+                simulation[index_sw(index, &rdata)] = Atom::WestWater;
+                move_filled_cell(index, index_sw(index, &rdata), filled_indices, cell_to_vec_index);
+                mark_fast_cell(index_sw(index, &rdata), filled_indices_fast, cell_to_vec_index_fast);
                 
-            } else if simulation[index_se(index)] == Atom::Empty {
+            } else if simulation[index_se(index, &rdata)] == Atom::Empty {
                 simulation[index] = Atom::Empty;
-                simulation[index_se(index)] = Atom::EastWater;
-                move_filled_cell(index, index_se(index), filled_indices, cell_to_vec_index);
-                mark_fast_cell(index_se(index), filled_indices_fast, cell_to_vec_index_fast);
+                simulation[index_se(index, &rdata)] = Atom::EastWater;
+                move_filled_cell(index, index_se(index, &rdata), filled_indices, cell_to_vec_index);
+                mark_fast_cell(index_se(index, &rdata), filled_indices_fast, cell_to_vec_index_fast);
 
             // Rules 4 & 5: Horizontal flow - water spreads sideways when blocked below
-            } else if simulation[index_w(index)] == Atom::Empty {
+            } else if simulation[index_w(index, &rdata)] == Atom::Empty {
                 simulation[index] = Atom::Empty;
-                simulation[index_w(index)] = Atom::WestWater;
-                move_filled_cell(index, index_w(index), filled_indices, cell_to_vec_index);
-                mark_fast_cell(index_w(index), filled_indices_fast, cell_to_vec_index_fast);
+                simulation[index_w(index, &rdata)] = Atom::WestWater;
+                move_filled_cell(index, index_w(index, &rdata), filled_indices, cell_to_vec_index);
+                mark_fast_cell(index_w(index, &rdata), filled_indices_fast, cell_to_vec_index_fast);
                 
-            } else if simulation[index_e(index)] == Atom::Empty {
+            } else if simulation[index_e(index, &rdata)] == Atom::Empty {
                 simulation[index] = Atom::Empty;
-                simulation[index_e(index)] = Atom::EastWater;
-                move_filled_cell(index, index_e(index), filled_indices, cell_to_vec_index);
-                mark_fast_cell(index_e(index), filled_indices_fast, cell_to_vec_index_fast);
+                simulation[index_e(index, &rdata)] = Atom::EastWater;
+                move_filled_cell(index, index_e(index, &rdata), filled_indices, cell_to_vec_index);
+                mark_fast_cell(index_e(index, &rdata), filled_indices_fast, cell_to_vec_index_fast);
             }
         }
         Atom::WestWater => {
             // Water with westward momentum bias - flows faster to the west
             
             // Rule 0: Propagate westward momentum to adjacent water
-            if simulation[index_e(index)] == Atom::Water {
-                simulation[index_e(index)] = Atom::WestWater;
-                mark_fast_cell(index_e(index), filled_indices_fast, cell_to_vec_index_fast);
+            if simulation[index_e(index, &rdata)] == Atom::Water {
+                simulation[index_e(index, &rdata)] = Atom::WestWater;
+                mark_fast_cell(index_e(index, &rdata), filled_indices_fast, cell_to_vec_index_fast);
             }
             
             // Rule 1: Gravity - fall vertically and become normal water (reset momentum)
-            if simulation[index_s(index)] == Atom::Empty {
+            if simulation[index_s(index, &rdata)] == Atom::Empty {
                 simulation[index] = Atom::Empty;
-                simulation[index_s(index)] = Atom::Water;
-                move_filled_cell(index, index_s(index), filled_indices, cell_to_vec_index);
+                simulation[index_s(index, &rdata)] = Atom::Water;
+                move_filled_cell(index, index_s(index, &rdata), filled_indices, cell_to_vec_index);
                 remove_fast_cell(index, filled_indices_fast, cell_to_vec_index_fast);
 
             // Rule 2: Gravity with spreading - slide southwest and maintain westward momentum
-            } else if simulation[index_sw(index)] == Atom::Empty {
+            } else if simulation[index_sw(index, &rdata)] == Atom::Empty {
                 simulation[index] = Atom::Empty;
-                simulation[index_sw(index)] = Atom::WestWater;
-                move_filled_cell(index, index_sw(index), filled_indices, cell_to_vec_index);
-                move_fast_cell(index, index_sw(index), filled_indices_fast, cell_to_vec_index_fast);
+                simulation[index_sw(index, &rdata)] = Atom::WestWater;
+                move_filled_cell(index, index_sw(index, &rdata), filled_indices, cell_to_vec_index);
+                move_fast_cell(index, index_sw(index, &rdata), filled_indices_fast, cell_to_vec_index_fast);
 
             // Rules 3-6: Horizontal flow - move westward across empty space, trying further distances first
             // Check 4 cells to the west
-            } else if simulation[index_w(index_w(index_w(index_w(index))))] == Atom::Empty && simulation[index_w(index_w(index_w(index)))] == Atom::Empty && simulation[index_w(index_w(index))] == Atom::Empty && simulation[index_w(index)] == Atom::Empty {
+            } else if simulation[index_w(index_w(index_w(index_w(index, &rdata), &rdata), &rdata), &rdata)] == Atom::Empty && simulation[index_w(index_w(index_w(index, &rdata), &rdata), &rdata)] == Atom::Empty && simulation[index_w(index_w(index, &rdata), &rdata)] == Atom::Empty && simulation[index_w(index, &rdata)] == Atom::Empty {
                 simulation[index] = Atom::Empty;
-                simulation[index_w(index_w(index_w(index_w(index))))] = Atom::WestWater;
-                move_filled_cell(index, index_w(index_w(index_w(index_w(index)))), filled_indices, cell_to_vec_index);
-                move_fast_cell(index, index_w(index_w(index_w(index_w(index)))), filled_indices_fast, cell_to_vec_index_fast);
+                simulation[index_w(index_w(index_w(index_w(index, &rdata), &rdata), &rdata), &rdata)] = Atom::WestWater;
+                move_filled_cell(index, index_w(index_w(index_w(index_w(index, &rdata), &rdata), &rdata), &rdata), filled_indices, cell_to_vec_index);
+                move_fast_cell(index, index_w(index_w(index_w(index_w(index, &rdata), &rdata), &rdata), &rdata), filled_indices_fast, cell_to_vec_index_fast);
 
             // Check 3 cells to the west
-            } else if simulation[index_w(index_w(index_w(index)))] == Atom::Empty && simulation[index_w(index_w(index))] == Atom::Empty && simulation[index_w(index)] == Atom::Empty {
+            } else if simulation[index_w(index_w(index_w(index, &rdata), &rdata), &rdata)] == Atom::Empty && simulation[index_w(index_w(index, &rdata), &rdata)] == Atom::Empty && simulation[index_w(index, &rdata)] == Atom::Empty {
                 simulation[index] = Atom::Empty;
-                simulation[index_w(index_w(index_w(index)))] = Atom::WestWater;
-                move_filled_cell(index, index_w(index_w(index_w(index))), filled_indices, cell_to_vec_index);
-                move_fast_cell(index, index_w(index_w(index_w(index))), filled_indices_fast, cell_to_vec_index_fast);
+                simulation[index_w(index_w(index_w(index, &rdata), &rdata), &rdata)] = Atom::WestWater;
+                move_filled_cell(index, index_w(index_w(index_w(index, &rdata), &rdata), &rdata), filled_indices, cell_to_vec_index);
+                move_fast_cell(index, index_w(index_w(index_w(index, &rdata), &rdata), &rdata), filled_indices_fast, cell_to_vec_index_fast);
 
             // Check 2 cells to the west
-            } else if simulation[index_w(index_w(index))] == Atom::Empty&& simulation[index_w(index)] == Atom::Empty {
+            } else if simulation[index_w(index_w(index, &rdata), &rdata)] == Atom::Empty&& simulation[index_w(index, &rdata)] == Atom::Empty {
                 simulation[index] = Atom::Empty;
-                simulation[index_w(index_w(index))] = Atom::WestWater;
-                move_filled_cell(index, index_w(index_w(index)), filled_indices, cell_to_vec_index);
-                move_fast_cell(index, index_w(index_w(index)), filled_indices_fast, cell_to_vec_index_fast);
+                simulation[index_w(index_w(index, &rdata), &rdata)] = Atom::WestWater;
+                move_filled_cell(index, index_w(index_w(index, &rdata), &rdata), filled_indices, cell_to_vec_index);
+                move_fast_cell(index, index_w(index_w(index, &rdata), &rdata), filled_indices_fast, cell_to_vec_index_fast);
 
             // Check 1 cell to the west
-            } else if simulation[index_w(index)] == Atom::Empty {
+            } else if simulation[index_w(index, &rdata)] == Atom::Empty {
                 simulation[index] = Atom::Empty;
-                simulation[index_w(index)] = Atom::WestWater;
-                move_filled_cell(index, index_w(index), filled_indices, cell_to_vec_index);
-                move_fast_cell(index, index_w(index), filled_indices_fast, cell_to_vec_index_fast);
+                simulation[index_w(index, &rdata)] = Atom::WestWater;
+                move_filled_cell(index, index_w(index, &rdata), filled_indices, cell_to_vec_index);
+                move_fast_cell(index, index_w(index, &rdata), filled_indices_fast, cell_to_vec_index_fast);
 
             // If no movement possible, revert to normal water
             } else {
@@ -205,54 +268,54 @@ pub fn match_simulation(index: usize, simulation: &mut Vec<Atom>, filled_indices
             // Water with eastward momentum bias - flows faster to the east
             
             // Rule 0: Propagate eastward momentum to adjacent water
-            if simulation[index_w(index)] == Atom::Water {
-                simulation[index_w(index)] = Atom::EastWater;
-                mark_fast_cell(index_w(index), filled_indices_fast, cell_to_vec_index_fast);
+            if simulation[index_w(index, &rdata)] == Atom::Water {
+                simulation[index_w(index, &rdata)] = Atom::EastWater;
+                mark_fast_cell(index_w(index, &rdata), filled_indices_fast, cell_to_vec_index_fast);
             }
 
             {
                 // Rule 1: Gravity - fall vertically and become normal water (reset momentum)
-                if simulation[index_s(index)] == Atom::Empty {
+                if simulation[index_s(index, &rdata)] == Atom::Empty {
                     simulation[index] = Atom::Empty;
-                    simulation[index_s(index)] = Atom::Water;
-                    move_filled_cell(index, index_s(index), filled_indices, cell_to_vec_index);
+                    simulation[index_s(index, &rdata)] = Atom::Water;
+                    move_filled_cell(index, index_s(index, &rdata), filled_indices, cell_to_vec_index);
                     remove_fast_cell(index, filled_indices_fast, cell_to_vec_index_fast);
 
                 // Rule 2: Gravity with spreading - slide southeast and maintain eastward momentum
-                } else if simulation[index_se(index)] == Atom::Empty {
+                } else if simulation[index_se(index, &rdata)] == Atom::Empty {
                     simulation[index] = Atom::Empty;
-                    simulation[index_se(index)] = Atom::EastWater;
-                    move_filled_cell(index, index_se(index), filled_indices, cell_to_vec_index);
-                    move_fast_cell(index, index_se(index), filled_indices_fast, cell_to_vec_index_fast);
+                    simulation[index_se(index, &rdata)] = Atom::EastWater;
+                    move_filled_cell(index, index_se(index, &rdata), filled_indices, cell_to_vec_index);
+                    move_fast_cell(index, index_se(index, &rdata), filled_indices_fast, cell_to_vec_index_fast);
 
                 // Rules 3-6: Horizontal flow - move eastward across empty space, trying further distances first
                 // Check 4 cells to the east
-                } else if simulation[index_e(index_e(index_e(index_e(index))))] == Atom::Empty && simulation[index_e(index_e(index_e(index)))] == Atom::Empty && simulation[index_e(index_e(index))] == Atom::Empty && simulation[index_e(index)] == Atom::Empty {
+                } else if simulation[index_e(index_e(index_e(index_e(index, &rdata), &rdata), &rdata), &rdata)] == Atom::Empty && simulation[index_e(index_e(index_e(index, &rdata), &rdata), &rdata)] == Atom::Empty && simulation[index_e(index_e(index, &rdata), &rdata)] == Atom::Empty && simulation[index_e(index, &rdata)] == Atom::Empty {
                     simulation[index] = Atom::Empty;
-                    simulation[index_e(index_e(index_e(index_e(index))))] = Atom::EastWater;
-                    move_filled_cell(index, index_e(index_e(index_e(index_e(index)))), filled_indices, cell_to_vec_index);
-                    move_fast_cell(index, index_e(index_e(index_e(index_e(index)))), filled_indices_fast, cell_to_vec_index_fast);
+                    simulation[index_e(index_e(index_e(index_e(index, &rdata), &rdata), &rdata), &rdata)] = Atom::EastWater;
+                    move_filled_cell(index, index_e(index_e(index_e(index_e(index, &rdata), &rdata), &rdata), &rdata), filled_indices, cell_to_vec_index);
+                    move_fast_cell(index, index_e(index_e(index_e(index_e(index, &rdata), &rdata), &rdata), &rdata), filled_indices_fast, cell_to_vec_index_fast);
 
                 // Check 3 cells to the east
-                } else if simulation[index_e(index_e(index_e(index)))] == Atom::Empty && simulation[index_e(index_e(index))] == Atom::Empty && simulation[index_e(index)] == Atom::Empty {
+                } else if simulation[index_e(index_e(index_e(index, &rdata), &rdata), &rdata)] == Atom::Empty && simulation[index_e(index_e(index, &rdata), &rdata)] == Atom::Empty && simulation[index_e(index, &rdata)] == Atom::Empty {
                     simulation[index] = Atom::Empty;
-                    simulation[index_e(index_e(index_e(index)))] = Atom::EastWater;
-                    move_filled_cell(index, index_e(index_e(index_e(index))), filled_indices, cell_to_vec_index);
-                    move_fast_cell(index, index_e(index_e(index_e(index))), filled_indices_fast, cell_to_vec_index_fast);
+                    simulation[index_e(index_e(index_e(index, &rdata), &rdata), &rdata)] = Atom::EastWater;
+                    move_filled_cell(index, index_e(index_e(index_e(index, &rdata), &rdata), &rdata), filled_indices, cell_to_vec_index);
+                    move_fast_cell(index, index_e(index_e(index_e(index, &rdata), &rdata), &rdata), filled_indices_fast, cell_to_vec_index_fast);
 
                 // Check 2 cells to the east
-                } else if simulation[index_e(index_e(index))] == Atom::Empty && simulation[index_e(index)] == Atom::Empty {
+                } else if simulation[index_e(index_e(index, &rdata), &rdata)] == Atom::Empty && simulation[index_e(index, &rdata)] == Atom::Empty {
                     simulation[index] = Atom::Empty;
-                    simulation[index_e(index_e(index))] = Atom::EastWater;
-                    move_filled_cell(index, index_e(index_e(index)), filled_indices, cell_to_vec_index);
-                    move_fast_cell(index, index_e(index_e(index)), filled_indices_fast, cell_to_vec_index_fast);
+                    simulation[index_e(index_e(index, &rdata), &rdata)] = Atom::EastWater;
+                    move_filled_cell(index, index_e(index_e(index, &rdata), &rdata), filled_indices, cell_to_vec_index);
+                    move_fast_cell(index, index_e(index_e(index, &rdata), &rdata), filled_indices_fast, cell_to_vec_index_fast);
 
                 // Check 1 cell to the east
-                } else if simulation[index_e(index)] == Atom::Empty {
+                } else if simulation[index_e(index, &rdata)] == Atom::Empty {
                     simulation[index] = Atom::Empty;
-                    simulation[index_e(index)] = Atom::EastWater;
-                    move_filled_cell(index, index_e(index), filled_indices, cell_to_vec_index);
-                    move_fast_cell(index, index_e(index), filled_indices_fast, cell_to_vec_index_fast);
+                    simulation[index_e(index, &rdata)] = Atom::EastWater;
+                    move_filled_cell(index, index_e(index, &rdata), filled_indices, cell_to_vec_index);
+                    move_fast_cell(index, index_e(index, &rdata), filled_indices_fast, cell_to_vec_index_fast);
                 
                 // If no movement possible, revert to normal water
                 } else {
@@ -268,34 +331,41 @@ pub fn match_simulation(index: usize, simulation: &mut Vec<Atom>, filled_indices
 }
 
 pub fn match_spacetime(index: usize, simulation: &mut Vec<Atom>, spacetime: &mut Vec<Atom>, spacetime_indices: &mut Vec<usize>, spacetime_vec_index: &mut Vec<Option<usize>>, spacetime_data: &mut Vec<GravitonData>) {
+    // Extract rotation once at the start
+    let rotation = if let Some(vec_idx) = spacetime_vec_index[index] {
+        spacetime_data[vec_idx].direction.unwrap_or(fast_random_range(8) as u8)
+    } else {
+        fast_random_range(8) as u8
+    };
+    
+    let rdata = RotationData::new(rotation);
+    
     match spacetime[index] {
         Atom::Graviton => {
             // before checking rules, get data
             let vec_index: usize = spacetime_vec_index[index].unwrap();
             let mut magnitude: u8 = 0;
-            let mut direction = spacetime_data[vec_index].direction;
 
             // step 1: graviton looks for matter in its own cell
-            // +26 if yes
+            // +39 if yes
             if simulation[index] != Atom::Empty && simulation[index] != Atom::Void {
-                magnitude = magnitude.saturating_add(26)
+                magnitude = magnitude.saturating_add(39)
             }
 
             // step 2: graviton looks for matter in surrounding cells
-            // +18 per if yes
-            for cell in adjacent_cells(index) {
+            // +27 per yes
+            for cell in adjacent_cells(index, &rdata) {
                 if simulation[cell] != Atom::Empty && simulation[cell] != Atom::Void {
-                    magnitude = magnitude.saturating_add(18)
+                    magnitude = magnitude.saturating_add(27)
                 }
             }
 
             // step 3: graviton looks at strength of surrounding gravitons
             // set strength to no less than highest neighber - graviton_falloff
-            // set direction towards highest neighbor
-            for cell in adjacent_cells(index) {
+            for cell in adjacent_cells(index, &rdata) {
                 if spacetime[cell] == Atom::Graviton {
                     let vec_index = spacetime_vec_index[cell];
-                    if magnitude < (spacetime_data[vec_index.unwrap()].magnitude) - GRAVITON_MINIMUM {
+                    if magnitude < (spacetime_data[vec_index.unwrap()].magnitude) - GRAVITON_FALLOFF {
                         magnitude = (spacetime_data[vec_index.unwrap()].magnitude) - GRAVITON_FALLOFF;
                     }
                 }
@@ -318,25 +388,27 @@ pub fn match_spacetime(index: usize, simulation: &mut Vec<Atom>, spacetime: &mut
 
             // calculate slope of neighbors with weighted average
             // only take into account stronger neighbors than self
-            for cell in adjacent_cells(index) {
+            for cell in adjacent_cells(index, &rdata) {
                 if spacetime[cell] == Atom::Graviton {
                     let neighbor_vec_index = spacetime_vec_index[cell];
                     let neighbor_magnitude = spacetime_data[neighbor_vec_index.unwrap()].magnitude;
 
                     if neighbor_magnitude > magnitude {
                         let weight = (neighbor_magnitude - magnitude) as i16;
-                        dx += direction_to_dx(cell, index) * weight;
-                        dy += direction_to_dy(cell, index) * weight;
+                        dx -= direction_to_dx(cell, index) * weight;
+                        dy -= direction_to_dy(cell, index) * weight;
                     }
                 }
             }
 
             // set the direction
-            direction = vector_to_direction(dx, dy);
+            let direction = vector_to_direction(dx, dy);
 
             // if the direction isn't None, propogate it to all neighbors who have no direction
             if direction != None {
-                for cell in adjacent_cells(index) {
+                // propogate direction to self
+                spacetime_data[vec_index].direction = direction;
+                for cell in adjacent_cells(index, &rdata) {
                     if spacetime[cell] == Atom::Graviton {
                         let neighbor_vec_index = spacetime_vec_index[cell].unwrap();
                         if spacetime_data[neighbor_vec_index].direction == None {
@@ -345,12 +417,10 @@ pub fn match_spacetime(index: usize, simulation: &mut Vec<Atom>, spacetime: &mut
                     }
                 }
             }
-
-            // propogate direction to self
-            spacetime_data[vec_index].direction = direction;
+            
 
             // step 7: reproduce if strong enough
-            for cell in adjacent_cells(index) {
+            for cell in adjacent_cells(index, &rdata) {
                 if spacetime[cell] == Atom::Empty {
                     spacetime[cell] = Atom::Graviton;
                     mark_spacetime_cell(cell, spacetime_indices, spacetime_vec_index, spacetime_data);          
@@ -373,61 +443,64 @@ pub fn match_spacetime(index: usize, simulation: &mut Vec<Atom>, spacetime: &mut
     These functions make it easy to write cellular automata rules by providing direct access to 
     the 8 neighboring cells (compass directions).
     
-    IMPORTANT: These functions assume the simulation has a 1-cell void border, so they don't 
+    IMPORTANT: These functions assume the simulation has a BORDER, so they don't 
     perform bounds checking. Using them on void cells will cause wrap-around bugs or out of
     bounds access.
+
+    The master helper is get_rotated_index, which allows for checking CA rules while rotating according
+    to local spacetime.
 */
 
 /// Returns index of cell to the northwest (upper-left)
-fn index_nw(index: usize) -> usize {
-    index - (WIDTH + 3) as usize
+fn index_nw(index: usize, rdata: &RotationData) -> usize {
+    rdata.rotated_index(index, 3)
 }
 
 /// Returns index of cell to the north (above)
-fn index_n(index: usize) -> usize {
-    index - (WIDTH + 2) as usize
+fn index_n(index: usize, rdata: &RotationData) -> usize {
+    rdata.rotated_index(index, 4)
 }
 
 /// Returns index of cell to the northeast (upper-right)
-fn index_ne(index: usize) -> usize {
-    index - (WIDTH + 1) as usize
+fn index_ne(index: usize, rdata: &RotationData) -> usize {
+    rdata.rotated_index(index, 5)
 }
 
 /// Returns index of cell to the west (left)
-fn index_w(index: usize) -> usize {
-    index - 1 as usize
+fn index_w(index: usize, rdata: &RotationData) -> usize {
+    rdata.rotated_index(index, 2)
 }
 
 /// Returns index of cell to the east (right)
-fn index_e(index: usize) -> usize {
-    index + 1 as usize
+fn index_e(index: usize, rdata: &RotationData) -> usize {
+    rdata.rotated_index(index, 6)
 }
 
 /// Returns index of cell to the southwest (lower-left)
-fn index_sw(index: usize) -> usize {
-    index + (WIDTH + 1) as usize
+fn index_sw(index: usize, rdata: &RotationData) -> usize {
+    rdata.rotated_index(index, 1)
 }
 
 /// Returns index of cell to the south (below)
-fn index_s(index: usize) -> usize {
-    index + (WIDTH + 2) as usize
+fn index_s(index: usize, rdata: &RotationData) -> usize {
+    rdata.rotated_index(index, 0)
 }
 
 /// Returns index of cell to the southeast (lower-right)
-fn index_se(index: usize) -> usize {
-    index + (WIDTH + 3) as usize
+fn index_se(index: usize, rdata: &RotationData) -> usize {
+    rdata.rotated_index(index, 7)
 }
 
 /// returns an iterable list of all adjacent cells
-fn adjacent_cells(index: usize) -> [usize; 8] {
+fn adjacent_cells(index: usize, rdata: &RotationData) -> [usize; 8] {
     [
-        index_nw(index),
-        index_n(index),
-        index_ne(index),
-        index_w(index),
-        index_e(index),
-        index_sw(index),
-        index_s(index),
-        index_se(index),
+        index_nw(index, rdata),
+        index_n(index, rdata),
+        index_ne(index, rdata),
+        index_w(index, rdata),
+        index_e(index, rdata),
+        index_sw(index, rdata),
+        index_s(index, rdata),
+        index_se(index, rdata),
     ]
 }
