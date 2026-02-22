@@ -260,10 +260,64 @@ fn draw_debug_pixels(spacetime: &mut Vec<Atom>, pixel_data: &mut Vec<u8>, spacet
             match spacetime[sim_index] {
                 Atom::Graviton => {
                     let vec_index = spacetime_vec_index[sim_index].unwrap();
-                    let brightness = spacetime_data[vec_index].magnitude;
-                    pixel_data[pixel_index] = brightness;
-                    pixel_data[pixel_index + 1] = brightness;
-                    pixel_data[pixel_index + 2] = brightness;
+                    let brightness = spacetime_data[vec_index].magnitude as f32 / 255.0;
+                    
+                    match spacetime_data[vec_index].direction {
+                        Some(0) => {
+                            // South - Red
+                            pixel_data[pixel_index] = (255.0 * brightness) as u8;
+                            pixel_data[pixel_index + 1] = (0.0 * brightness) as u8;
+                            pixel_data[pixel_index + 2] = (0.0 * brightness) as u8;
+                        }
+                        Some(1) => {
+                            // Southwest - Orange
+                            pixel_data[pixel_index] = (255.0 * brightness) as u8;
+                            pixel_data[pixel_index + 1] = (128.0 * brightness) as u8;
+                            pixel_data[pixel_index + 2] = (0.0 * brightness) as u8;
+                        }
+                        Some(2) => {
+                            // West - Yellow
+                            pixel_data[pixel_index] = (255.0 * brightness) as u8;
+                            pixel_data[pixel_index + 1] = (255.0 * brightness) as u8;
+                            pixel_data[pixel_index + 2] = (0.0 * brightness) as u8;
+                        }
+                        Some(3) => {
+                            // Northwest - Green
+                            pixel_data[pixel_index] = (0.0 * brightness) as u8;
+                            pixel_data[pixel_index + 1] = (255.0 * brightness) as u8;
+                            pixel_data[pixel_index + 2] = (0.0 * brightness) as u8;
+                        }
+                        Some(4) => {
+                            // North - Cyan
+                            pixel_data[pixel_index] = (0.0 * brightness) as u8;
+                            pixel_data[pixel_index + 1] = (255.0 * brightness) as u8;
+                            pixel_data[pixel_index + 2] = (255.0 * brightness) as u8;
+                        }
+                        Some(5) => {
+                            // Northeast - Blue
+                            pixel_data[pixel_index] = (0.0 * brightness) as u8;
+                            pixel_data[pixel_index + 1] = (0.0 * brightness) as u8;
+                            pixel_data[pixel_index + 2] = (255.0 * brightness) as u8;
+                        }
+                        Some(6) => {
+                            // East - Purple
+                            pixel_data[pixel_index] = (128.0 * brightness) as u8;
+                            pixel_data[pixel_index + 1] = (0.0 * brightness) as u8;
+                            pixel_data[pixel_index + 2] = (255.0 * brightness) as u8;
+                        }
+                        Some(7) => {
+                            // Southeast - Pink
+                            pixel_data[pixel_index] = (255.0 * brightness) as u8;
+                            pixel_data[pixel_index + 1] = (0.0 * brightness) as u8;
+                            pixel_data[pixel_index + 2] = (128.0 * brightness) as u8;
+                        }
+                        _ => {
+                            // No direction - White (based on magnitude)
+                            pixel_data[pixel_index] = (255.0 * brightness) as u8;
+                            pixel_data[pixel_index + 1] = (255.0 * brightness) as u8;
+                            pixel_data[pixel_index + 2] = (255.0 * brightness) as u8;
+                        }
+                    }
                 },
                 _ => {
                     pixel_data[pixel_index] = 20;

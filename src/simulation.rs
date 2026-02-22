@@ -2,7 +2,7 @@ use winit::dpi::PhysicalPosition;
 
 use crate::constants::{GRAVITON_FALLOFF,GRAVITON_MINIMUM,HEIGHT,WIDTH};
 
-use crate::utilities::{mark_spacetime_cell, remove_spacetime_cell,is_filled,move_fast_cell,move_filled_cell,mark_fast_cell,remove_fast_cell,get_sim_index,mark_filled_cell,fast_random_range,has_graviton};
+use crate::utilities::{direction_to_dx,direction_to_dy,vector_to_direction,mark_spacetime_cell, remove_spacetime_cell,is_filled,move_fast_cell,move_filled_cell,mark_fast_cell,remove_fast_cell,get_sim_index,mark_filled_cell,fast_random_range,has_graviton};
 
 /// Atom types that can exist in the simulation
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -271,17 +271,9 @@ pub fn match_spacetime(index: usize, simulation: &mut Vec<Atom>, spacetime: &mut
     match spacetime[index] {
         Atom::Graviton => {
             // before checking rules, get data
-            let vec_index = spacetime_vec_index[index].unwrap();
+            let vec_index: usize = spacetime_vec_index[index].unwrap();
             let mut magnitude: u8 = 0;
             let mut direction = spacetime_data[vec_index].direction;
-
-            // RULES GOALS
-            // 1) gravitons start at 100 magnitude
-            // 2) gravitons go up to 255 magnitude when fully surrounded by matter
-            // 3) gravitons go down to 0 magnitude when no longer supported by matter
-            // 4) graviton decay is natural and steady, a smooth ramp
-            // from the nearest matter to the edge of the gravity well
-            // 5) gravitons persist in gravity gradients when simulation is stable
 
             // step 1: graviton looks for matter in its own cell
             // +26 if yes
@@ -301,14 +293,12 @@ pub fn match_spacetime(index: usize, simulation: &mut Vec<Atom>, spacetime: &mut
             // set strength to no less than highest neighber - graviton_falloff
             // set direction towards highest neighbor
             for cell in adjacent_cells(index) {
-                if spacetime[cell] != Atom::Empty && spacetime[cell] != Atom::Void {
+                if spacetime[cell] == Atom::Graviton {
                     let vec_index = spacetime_vec_index[cell];
                     if magnitude < (spacetime_data[vec_index.unwrap()].magnitude) - GRAVITON_MINIMUM {
                         magnitude = (spacetime_data[vec_index.unwrap()].magnitude) - GRAVITON_FALLOFF;
                     }
                 }
-
-                // set direction towards highest neighbor here
             }
 
             // step 4: die if too weak
@@ -321,7 +311,45 @@ pub fn match_spacetime(index: usize, simulation: &mut Vec<Atom>, spacetime: &mut
             // step 5: set calculated magnitude to self
             spacetime_data[vec_index].magnitude = magnitude;
 
-            // step 6: reproduce if strong enough
+            // step 6: set direction of self towards local slope maximum
+            // some setup for directional calculation
+            let mut dx: i16 = 0;
+            let mut dy: i16 = 0;
+
+            // calculate slope of neighbors with weighted average
+            // only take into account stronger neighbors than self
+            for cell in adjacent_cells(index) {
+                if spacetime[cell] == Atom::Graviton {
+                    let neighbor_vec_index = spacetime_vec_index[cell];
+                    let neighbor_magnitude = spacetime_data[neighbor_vec_index.unwrap()].magnitude;
+
+                    if neighbor_magnitude > magnitude {
+                        let weight = (neighbor_magnitude - magnitude) as i16;
+                        dx += direction_to_dx(cell, index) * weight;
+                        dy += direction_to_dy(cell, index) * weight;
+                    }
+                }
+            }
+
+            // set the direction
+            direction = vector_to_direction(dx, dy);
+
+            // if the direction isn't None, propogate it to all neighbors who have no direction
+            if direction != None {
+                for cell in adjacent_cells(index) {
+                    if spacetime[cell] == Atom::Graviton {
+                        let neighbor_vec_index = spacetime_vec_index[cell].unwrap();
+                        if spacetime_data[neighbor_vec_index].direction == None {
+                            spacetime_data[neighbor_vec_index].direction = direction;
+                        }
+                    }
+                }
+            }
+
+            // propogate direction to self
+            spacetime_data[vec_index].direction = direction;
+
+            // step 7: reproduce if strong enough
             for cell in adjacent_cells(index) {
                 if spacetime[cell] == Atom::Empty {
                     spacetime[cell] = Atom::Graviton;

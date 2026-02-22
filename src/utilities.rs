@@ -259,3 +259,36 @@ pub fn get_random_spacetime_cell(spacetime_indices: &Vec<usize>) -> Option<usize
     
     Some(spacetime_indices[random_spacetime_index])
 }
+
+/*
+    Helpers for directional calculations
+*/
+
+// Get dx component from simulation/spacetime indices
+pub fn direction_to_dx(from: usize, to: usize) -> i16 {
+    let from_x = from as i16 % (WIDTH + 2) as i16;
+    let to_x = to as i16 % (WIDTH + 2) as i16;
+    (to_x - from_x).signum()
+}
+
+// Get dy component from simulation/spacetime indices  
+pub fn direction_to_dy(from: usize, to: usize) -> i16 {
+    let from_y = from as i16 / (WIDTH + 2) as i16;
+    let to_y = to as i16 / (WIDTH + 2) as i16;
+    (to_y - from_y).signum()
+}
+
+// Convert dx, dy to direction code (1-8)
+pub fn vector_to_direction(dx: i16, dy: i16) -> Option<u8> {
+    match (dx, dy) {
+        (0, 1) => Some(0),   // South
+        (-1, 1) => Some(1),  // Southwest
+        (-1, 0) => Some(2),  // West
+        (-1, -1) => Some(3), // Northwest
+        (0, -1) => Some(4),  // North
+        (1, -1) => Some(5),  // Northeast
+        (1, 0) => Some(6),  // East
+        (1, 1) => Some(7),   // Southeast
+        _ => None,           // Vectors cancelled out (or invalid)
+    }
+}
