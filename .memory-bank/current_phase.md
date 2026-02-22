@@ -1,17 +1,61 @@
-EVERYTHING HAS CHANGED
+alright, here's what I'm currently working on, as summarized by an ai.
 
-GRAVITY WILL BE A SECOND, INVISIBLE CELLULAR AUTOMATA RUNNING IN PARALLEL TO THE FIRST
+## Change 1: How Direction Is Stored
 
-I will copy the existing, functional and efficient logic from the existing simulation module, and then I'll have two truly parallel layers to the CA - the matter layer (visible atoms) and the spacetime layer (invisible gravitons).  What's more, I can import more of the logic from the Movable Feast Machine here - instead of trying to implement a perfect simulation, I will program "gravitons", which simply give their "best effort" when they get checked.  This is extremely in line with the durable computing concept that the MFM is meant to demonstrate, and highly compatible with cellular automatas.
+**Currently:** Each graviton stores its direction as one of eight discrete choices (0 through 7), representing the eight compass directions.
 
-Instead of calculating curvature direction and magnitude, I will define a new atom, the graviton.  Gravitons carry bits of data - their magnitude and direction - and exist on the spacetime layer, which is the same size as the simulation layer, but only contains gravitons and a void boundary.
+**New Approach:** Instead of choosing one of eight directions, each graviton stores a continuous vector with two floating-point components: one representing horizontal force (dx) and one representing vertical force (dy). This allows for any direction at all, not just eight.
 
-When a graviton takes its turn, it first checks for life.  If there is an atom in the same index in the simulation vector, or if it is adjacent to another graviton with a higher magnitude, then it stays alive.  Else, it dies.
+**Why:** This naturally handles the geometry problem where diagonal directions should be "stronger" than cardinal ones (since they're mathematically longer). With continuous vectors, diagonals automatically have a length of about 1.414 while cardinals have length 1.0.
 
-If a graviton stays alive, it next checks if it should reproduce.  Gravitons reproduce if they have a magnitude above the gravity well threshold, filling every adjacent and empty cell in the spacetime layer with more gravitons that have an initial magnitude lower than the creating graviton's magnitude, based on the gravity falloff value.
+## Change 2: Two Constants to Add
 
-Next, the graviton checks if it should change its magnitude value.  It does this by reading the magnitudes of all of the gravitons in its event window (the 3x3 square around itself), and deciding if it should increase or decrease.  A graviton's magnitude should increase if it is surrounded on most of its sides by stronger gravitons, and decrease if most of its neighbors are weaker.  A graviton that does below the gravity threshold dies.
+You'll need to add two new tuning parameters:
 
-The final thing a graviton does when it is checked is fix its curvature value to point towards the neighbor with the highest magnitude value.  If the graviton realizes that *it* is the one with the highest magnitude, then it doesn't set a direction (later, when I add atom rule rotations, atoms will evaluate in a totally random direction if no direction is provided, although it will be likely that such an atom is buried on all sides and can't do much).
+1. **Diffusion Factor:** A number between 0.0 and 1.0 that controls how much each graviton's direction is influenced by averaging with neighbors. Lower means more independent, higher means more "herd behavior."
 
-As a CA is defined by emergent behavior I expect that I haven't thought of everything and it's entirely possible that this won't work at all, but I am 100% commited to this approach now, it sounds so cool.
+2. **Gradient Weight:** A multiplier that controls how strongly gravitons point toward mass. Higher makes them more aggressively seek the steepest "uphill" direction.
+
+## Change 3: How Gravitons Update Their Direction
+
+**Current Logic:** Look at neighbors, find the strongest one, set your discrete direction to point at that neighbor.
+
+**New Logic (two-part calculation):**
+
+**Part A - Gradient (Slope Seeking):** For every neighbor that's stronger than you, calculate a vector pointing toward that neighbor. The stronger the neighbor is relative to you, the more weight that vector gets. Sum all these vectors together to get your "gradient" - this represents the gravitational pull toward mass.
+
+**Part B - Diffusion (Social Smoothing):** Average all your neighbors' direction vectors together. This represents peer pressure - gravitons tend to align with the crowd.
+
+**Final Direction:** Blend the gradient and diffusion based on your diffusion factor. If it's 0.25, you use 75% gradient and 25% neighbor average. If there are no neighbors, just use pure gradient.
+
+## Change 4: Default Behavior
+
+You need to implement a default behavior for newly created gravitons: they should start with zero vector (dx = 0, dy = 0), which represents "no direction decided yet."
+
+## Change 5: Reproduction Inheritance
+
+When a graviton reproduces into an empty adjacent cell, the baby graviton should inherit the parent's direction vector rather than being created with no direction.
+
+## Change 6: Converting Back to Discrete for Matter
+
+Your matter atoms still need discrete rotation values (0-7), so you need a conversion function:
+
+**Input:** A continuous direction vector (dx, dy)
+
+**Output:** Two values:
+- The best-fit discrete direction (0-7)
+- A "fuzziness" value (0.0 to 0.5) representing how close the vector was to that direction
+
+The conversion works by comparing the input vector against the eight possible direction vectors and finding which one aligns most closely (using dot product math). The fuzziness is derived from how good a match it was - perfect alignment = 0.0 fuzziness, halfway between two directions = 0.5 fuzziness.
+
+## Change 7: Probabilistic Rotation
+
+In your matter simulation, when using the direction from a graviton with medium magnitude (not random, not deterministic), you should use that fuzziness value to implement probabilistic rounding:
+
+- If fuzziness is 0, always use the exact discrete direction
+- If fuzziness is high, flip a coin to rotate one step clockwise instead
+- This creates the "uncertainty" for medium-magnitude gravity fields
+
+## Change 8: Absolute Grid Coordinates
+
+In the graviton direction calculation, use absolute grid coordinates (not rotated coordinates) so your vectors always point to real North/South/East/West on the screen. This makes the math simpler and more intuitive.
