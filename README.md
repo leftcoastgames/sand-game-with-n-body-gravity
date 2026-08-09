@@ -179,7 +179,3 @@ Built with:
 ## Contact
 
 For questions or feedback, please open an issue on GitHub or contact the maintainer.
-
----
-
-**Enjoy experimenting with emergent gravity!** 🌍✨
