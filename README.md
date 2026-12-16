@@ -24,7 +24,7 @@ A cellular automata simulation featuring a parallel "spacetime layer" that simul
 
 1. Clone the repository:
    ```bash
-   git clone https://github.com:leftcoastgames/sand-game-with-n-body-gravity.git
+   git clone https://github.com/leftcoastgames/sand-game-with-n-body-gravity.git
    cd sand-game-with-n-body-gravity
    ```
 
