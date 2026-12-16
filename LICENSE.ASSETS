@@ -1,0 +1,6 @@
+# LICENSE.ASSETS — sand-game-with-n-body-gravity
+
+Code-only repo: no shipped assets today (the pixel surface is drawn at
+runtime). If assets ever ship, this file becomes the attribution table —
+self-made assets CC-BY-SA-4.0, third-party assets keep their own license
+(documented here, never relicensed).

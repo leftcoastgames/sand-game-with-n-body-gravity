@@ -2,6 +2,8 @@
 
 **mode: learning**
 
+class: game
+
 The universal law lives in `AGENTS.md` (the shared standards file this repo
 symlinks); the `learning` mode there is THIS repo's standing law:
 
