@@ -12,14 +12,14 @@ on:
 
 jobs:
   check:
-    name: check (tests)
+    name: check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Tests
-        run: cargo test --quiet
+        run: ./tools/check.sh
 
   secrets:
     uses: leftcoastgames/standards/.github/workflows/secrets-scan.yml@main
