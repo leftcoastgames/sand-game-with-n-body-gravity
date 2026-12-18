@@ -1,2 +1,4 @@
 [toolchain]
+# channel = stable is a deliberate float with upstream stable; pinning to
+# an exact version would be its own ruling (2026-12-18).
 channel = "stable"

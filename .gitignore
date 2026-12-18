@@ -12,7 +12,11 @@ Thumbs.db
 deploy.local.json
 
 # Build output
-/target
+/target/
+**/*.rs.bk
+
+# Machine-generated junk
+__pycache__/
 
 # Editor local state
 /.ignore

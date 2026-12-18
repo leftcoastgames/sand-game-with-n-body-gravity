@@ -154,6 +154,13 @@ Areas where help would be appreciated:
 - Documentation improvements
 - Bug fixes
 
+## Credits
+
+The sand game is built by Corey Dunaway (corey@dunaway.io) as a
+learning project, on the shoulders of winit, fontdue, and the Rust
+ecosystem. The fleet conventions live in the
+[standards repo](https://github.com/leftcoastgames/standards).
+
 ## License
 
 This project is licensed under the **GNU General Public License v3.0 (GPL 3.0)**.
