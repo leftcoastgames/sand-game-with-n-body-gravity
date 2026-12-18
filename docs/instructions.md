@@ -21,8 +21,10 @@ relevant pieces of the codebase the user is working on.
 
 ## The check verb
 
-`cargo fmt --all -- --check && cargo clippy -- -D warnings && cargo test`
-(CI runs the same trio — see `.github/workflows/ci.yml`.)
+`./tools/check.sh` — tests only, by the learning exemption: the
+learner's hand-typed code is deliberately exempt from fmt/clippy (CI
+runs the same script — see `.github/workflows/ci.yml`; when the learner
+adopts fmt/clippy, `tools/check.sh` grows those steps first).
 
 ## Repo-specific laws
 
