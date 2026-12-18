@@ -15,8 +15,8 @@ symlinks); the `learning` mode there is THIS repo's standing law:
 > AUTOMATION, OR GIVE THEM ANY CODE TO COPY/PASTE.
 
 Before offering any advice, read `docs/project_overview.md` (the full
-project design intent) and `docs/current_plan.md` (the current development
-target — migrated from `.memory-bank/current_phase.md`), then browse the
+project design intent) and `docs/ROADMAP.md` (the horizon — the issue
+tracker holds the present: `gh issue list`), then browse the
 relevant pieces of the codebase the user is working on.
 
 ## The check verb
