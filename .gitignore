@@ -19,7 +19,8 @@ deploy.local.json
 __pycache__/
 
 # Editor local state
-/.ignorenohup.out
+/.ignore
+nohup.out
 *.log
 *.pyc
 .coverage
