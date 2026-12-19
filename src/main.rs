@@ -3,11 +3,13 @@ use fontdue::Font;
 
 use pixels::{Pixels, SurfaceTexture};
 
+use std::sync::Arc;
+use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition};
-use winit::event::{Event, ElementState, WindowEvent};
+use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::EventLoop;
 use winit::keyboard::KeyCode;
-use winit::window::WindowBuilder;
+use winit::window::Window;
 
 // modules
 mod constants;
@@ -19,20 +21,118 @@ use crate::simulation::{Atom,GravitonData,draw_selected_atom,match_simulation,ma
 mod utilities;
 use crate::utilities::{get_pixel_index,get_random_fast_cell,get_random_filled_cell,get_sim_index,get_random_spacetime_cell};
 
+// the game state lives in the handler struct — winit 0.30 replaced the
+// event-loop closure with ApplicationHandler, so everything the old
+// closure captured becomes fields here instead.
+struct Game {
+    window: Option<Arc<Window>>,
+    pixels: Option<Pixels<'static>>,
+    mouse_position: PhysicalPosition<f64>,
+    mouse_held: bool,
+    debug_view: bool,
+    pixel_data: Vec<u8>,
+    simulation: Vec<Atom>,
+    filled_indices: Vec<usize>,
+    cell_to_vec_index: Vec<Option<usize>>,
+    filled_indices_fast: Vec<usize>,
+    cell_to_vec_index_fast: Vec<Option<usize>>,
+    spacetime: Vec<Atom>,
+    spacetime_indices: Vec<usize>,
+    spacetime_vec_index: Vec<Option<usize>>,
+    spacetime_data: Vec<GravitonData>,
+    selected_atom: Atom,
+}
+
+impl ApplicationHandler for Game {
+    fn resumed(&mut self, event_loop: &winit::event_loop::ActiveEventLoop) {
+        // creates the window with winit and fills it with pixels
+        let attrs = Window::default_attributes()
+            .with_title("Sand Game with N-Body Gravity")
+            .with_inner_size(LogicalSize::new(WIDTH + 50, HEIGHT + 50));
+        let window = Arc::new(event_loop.create_window(attrs).expect("window creation failed"));
+        let surface_texture = SurfaceTexture::new(WIDTH + 50, HEIGHT + 50, window.clone());
+        self.pixels = Some(Pixels::new(WIDTH + 50, HEIGHT + 50, surface_texture).expect("pixels init failed"));
+        self.window = Some(window);
+    }
+
+    fn window_event(
+        &mut self,
+        event_loop: &winit::event_loop::ActiveEventLoop,
+        _window_id: winit::window::WindowId,
+        event: WindowEvent,
+    ) {
+        match event {
+            // Close program gracefully
+            WindowEvent::CloseRequested => {
+                event_loop.exit();
+            }
+            // Fix pixels location when window resizes
+            WindowEvent::Resized(size) => {
+                self.pixels.as_mut().unwrap().resize_surface(size.width, size.height).unwrap();
+            }
+            // Render the frame in the window
+            WindowEvent::RedrawRequested => {
+                let pixels = self.pixels.as_mut().unwrap();
+                pixels.frame_mut().copy_from_slice(&self.pixel_data);
+                pixels.render().expect("Render failed");
+            }
+            // Capture mouse position and draw if mouse is held
+            WindowEvent::CursorMoved { position, .. } => {
+                self.mouse_position = position;
+                if self.mouse_held {
+                    draw_selected_atom(&self.mouse_position, &mut self.simulation, &mut self.cell_to_vec_index, &mut self.filled_indices, &self.selected_atom, &mut self.spacetime, &mut self.spacetime_indices, &mut self.spacetime_vec_index, &mut self.spacetime_data);
+                    detect_ui_click(&self.mouse_position, &mut self.pixel_data);
+                }
+            }
+            WindowEvent::MouseInput { state, .. } => {
+                if state == ElementState::Pressed {
+                    draw_selected_atom(&self.mouse_position, &mut self.simulation, &mut self.cell_to_vec_index, &mut self.filled_indices, &self.selected_atom, &mut self.spacetime, &mut self.spacetime_indices, &mut self.spacetime_vec_index, &mut self.spacetime_data);
+                    detect_ui_click(&self.mouse_position, &mut self.pixel_data);
+                    self.mouse_held = true
+                } else {
+                    self.mouse_held = false
+                }
+            }
+            WindowEvent::KeyboardInput { event, .. } => {
+                if event.state == ElementState::Pressed {
+                    match event.physical_key {
+                        winit::keyboard::PhysicalKey::Code(KeyCode::Digit1) => {
+                            self.selected_atom = Atom::Sand
+                        }
+                        winit::keyboard::PhysicalKey::Code(KeyCode::Digit2) => {
+                            self.selected_atom = Atom::Water
+                        }
+                        winit::keyboard::PhysicalKey::Code(KeyCode::Digit0) => {
+                            self.debug_view = !self.debug_view;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            // Other window events go here
+            _ => {}
+        }
+    }
+
+    // Updates the game state then tells winit to redraw as fast as possible
+    fn about_to_wait(&mut self, _event_loop: &winit::event_loop::ActiveEventLoop) {
+        update_spacetime(&mut self.simulation, &mut self.spacetime, &mut self.spacetime_indices, &mut self.spacetime_vec_index, &mut self.spacetime_data);
+        update_state(&mut self.simulation, &mut self.filled_indices, &mut self.cell_to_vec_index, &mut self.filled_indices_fast, &mut self.cell_to_vec_index_fast, &mut self.spacetime_vec_index, &mut self.spacetime_data);
+
+        if !self.debug_view {
+            update_pixels(&mut self.simulation, &mut self.pixel_data);
+        } else {
+            draw_debug_pixels(&mut self.spacetime, &mut self.pixel_data, &mut self.spacetime_vec_index, &mut self.spacetime_data);
+        }
+
+        self.window.as_ref().unwrap().request_redraw();
+    }
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // track the mouse position and click state
-    let mut mouse_position: PhysicalPosition<f64> = PhysicalPosition { x: 0.0, y: 0.0 };
-    let mut mouse_held = false;
-    let mut debug_view = false;
+    let mouse_position: PhysicalPosition<f64> = PhysicalPosition { x: 0.0, y: 0.0 };
 
-    // creates the window with winit and fills it with pixels
-    let event_loop = EventLoop::new()?;
-    let window = WindowBuilder::new()
-        .with_title("Sand Game with N-Body Gravity")
-        .with_inner_size(LogicalSize::new(WIDTH + 50, HEIGHT + 50))
-        .build(&event_loop)?;
-    let surface_texture = SurfaceTexture::new(WIDTH + 50, HEIGHT + 50, &window);
-    let mut pixels = Pixels::new(WIDTH + 50, HEIGHT + 50, surface_texture)?;
     let mut pixel_data: Vec<u8> = vec![0; ((WIDTH + 50) * (HEIGHT + 50) * 4) as usize];
     
     // populates the pixels vec<u8> with an initial dark background
@@ -136,86 +236,33 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let font_data = include_bytes!("Roboto-Regular.ttf");
     let font = Font::from_bytes(font_data.as_ref(), fontdue::FontSettings::default()).unwrap();
 
-    // draws the UI
+    // draw the UI, then hand everything to the handler
     draw_basic_ui(&mut pixel_data, font);
-    
-    // The event loop that handles all window events and game state updates
-    event_loop.run(|event, elwt| {
-        match event {
-        // Handle all window events in one place
-        Event::WindowEvent { event, .. } => {
-            match event {
-                // Close program gracefully
-                WindowEvent::CloseRequested => {
-                    elwt.exit();
-                }
-                // Fix pixels location when window resizes
-                WindowEvent::Resized(size) => {
-                    pixels.resize_surface(size.width, size.height).unwrap();
-                }
-                // Render the frame in the window
-                WindowEvent::RedrawRequested => {
-                    pixels.frame_mut().copy_from_slice(&pixel_data);
-                    pixels.render().expect("Render failed");
-                }
-                // Capture mouse position and draw if mouse is held
-                WindowEvent::CursorMoved { position, .. } => {
-                    mouse_position = position;
-                    if mouse_held == true {
-                        draw_selected_atom(&mouse_position, &mut simulation, &mut cell_to_vec_index, &mut filled_indices, &selected_atom, &mut spacetime, &mut spacetime_indices, &mut spacetime_vec_index, &mut spacetime_data);
-                        detect_ui_click(&mouse_position, &mut pixel_data);
-                    }
-                }
-                WindowEvent::MouseInput { state, .. } => {
-                    if state == ElementState::Pressed {
-                        draw_selected_atom(&mouse_position, &mut simulation, &mut cell_to_vec_index, &mut filled_indices, &selected_atom, &mut spacetime, &mut spacetime_indices, &mut spacetime_vec_index, &mut spacetime_data);
-                        detect_ui_click(&mouse_position, &mut pixel_data);
-                        mouse_held = true
-                    } else {
-                        mouse_held = false
-                    }
-                }
-                WindowEvent::KeyboardInput { event, .. } => {
-                    if event.state == ElementState::Pressed {
-                        match event.physical_key {
-                            winit::keyboard::PhysicalKey::Code(KeyCode::Digit1) => {
-                                selected_atom = Atom::Sand
-                            }
-                            winit::keyboard::PhysicalKey::Code(KeyCode::Digit2) => {
-                                selected_atom = Atom::Water
-                            }
-                            winit::keyboard::PhysicalKey::Code(KeyCode::Digit0) => {
-                                debug_view = !debug_view;
-                            }
-                            _ => {}
-                        }
-                    }
-                }
-                // Other window events go here
-                _ => {}
-            }
-        }
-        
-        // Updates the game state then tells winit to redraw as fast as possible
-        Event::AboutToWait => {
-            update_spacetime(&mut simulation, &mut spacetime, &mut spacetime_indices, &mut spacetime_vec_index, &mut spacetime_data);            
-            update_state(&mut simulation, &mut filled_indices, &mut cell_to_vec_index, &mut filled_indices_fast, &mut cell_to_vec_index_fast, &mut spacetime_vec_index, &mut spacetime_data);
-            
-            if !debug_view {
-                update_pixels(&mut simulation, &mut pixel_data);
-            } else {
-                draw_debug_pixels(&mut spacetime, &mut pixel_data, &mut spacetime_vec_index, &mut spacetime_data);
-            }
 
-            window.request_redraw();       
-        }
-        
-        _ => (),
-    }
+    let mut event_loop = EventLoop::new()?;
 
-        })?;
-        
-        Ok(())
+    let mut game = Game {
+        window: None,
+        pixels: None,
+        mouse_position,
+        mouse_held: false,
+        debug_view: false,
+        pixel_data,
+        simulation,
+        filled_indices,
+        cell_to_vec_index,
+        filled_indices_fast,
+        cell_to_vec_index_fast,
+        spacetime,
+        spacetime_indices,
+        spacetime_vec_index,
+        spacetime_data,
+        selected_atom,
+    };
+
+    event_loop.run_app(&mut game)?;
+
+    Ok(())
 }
 
 // Updates pixel buffer with simulation view (RGB format)
