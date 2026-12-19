@@ -9,6 +9,7 @@ standardized map) → feature issues (the atoms) → a feature branch
 ## Now
 
 - [x] migrate to the tracker: this ROADMAP, the issues, the stub (#8)
+- [x] the universal gates: tests, map, credits on; the comments + a11y stubs cite #13/#14
 
 ## Next
 
