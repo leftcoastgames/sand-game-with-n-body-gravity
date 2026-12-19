@@ -1,6 +1,11 @@
 # LICENSE.ASSETS — sand-game-with-n-body-gravity
 
-Code-only repo: no shipped assets today (the pixel surface is drawn at
-runtime). If assets ever ship, this file becomes the attribution table —
-self-made assets CC-BY-SA-4.0, third-party assets keep their own license
-(documented here, never relicensed).
+Code-only repo: the pixel surface is drawn at runtime. One bundled
+third-party font carries its own license (documented below, never
+relicensed). If more assets ever ship, this file becomes the
+attribution table — self-made assets CC-BY-SA-4.0, third-party assets
+keep their own license.
+
+| Asset | Author | License | Source |
+|:---|:---|:---|:---|
+| src/Roboto-Regular.ttf | Christian Robertson (The Roboto Project Authors) | Apache-2.0 | fonts.google.com/specimen/Roboto |

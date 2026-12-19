@@ -1,9 +1,12 @@
 #!/bin/sh
-# The gate — learning mode: tests only. fmt/clippy and the comment-law
-# audit are deliberately absent: the learner's hand-typed code is exempt
-# (see docs/instructions.md). When the learner adopts them, grow them here
-# first, then in CI. tools/projectmap.py regenerates docs/PROJECT_MAP.md
-# on demand — a deliberate act, not part of this gate.
+# The gate — learning mode: the tests run, the map stays fresh, the
+# credits ledger is complete, and the two stubs announce their
+# hand-rolls. fmt/clippy remain deliberately absent (the learner's
+# hand-typed code — see docs/instructions.md).
 set -eu
 cd "$(dirname "$0")/.."
 cargo test --quiet
+python3 tools/projectmap.py --check
+python3 tools/asset_attribution_check.py
+echo "STUB: comments — the docstring audit waits for the learner (#13)"
+echo "STUB: a11y — hand-roll tracked in #14"
