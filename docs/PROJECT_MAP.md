@@ -27,6 +27,14 @@ docstrings in the `.rs` sources and re-run the generator.
 
 - `mod utilities` — _(undocumented)_
 
+- `struct Game` — _(undocumented)_
+
+- `fn resumed` — _(undocumented)_
+
+- `fn window_event` — _(undocumented)_
+
+- `fn about_to_wait` — _(undocumented)_
+
 - `fn main` — _(undocumented)_
 
 - `fn update_pixels` — _(undocumented)_
