@@ -13,13 +13,16 @@ use winit::window::Window;
 
 // modules
 mod constants;
-use crate::constants::{HEIGHT,WIDTH,BORDER};
+use crate::constants::{HEIGHT,WIDTH,BORDER,FIELD_EVERY,EVENT_HORIZON};
+
+mod gravity;
+use crate::gravity::{GravityField,vector_to_octant};
 
 mod simulation;
-use crate::simulation::{Atom,GravitonData,draw_selected_atom,match_simulation,match_spacetime};
+use crate::simulation::{Atom,draw_selected_atom,match_simulation};
 
 mod utilities;
-use crate::utilities::{get_pixel_index,get_random_fast_cell,get_random_filled_cell,get_sim_index,get_random_spacetime_cell};
+use crate::utilities::{get_pixel_index,get_random_fast_cell,get_random_filled_cell,get_sim_index};
 
 // the game state lives in the handler struct — winit 0.30 replaced the
 // event-loop closure with ApplicationHandler, so everything the old
@@ -36,10 +39,8 @@ struct Game {
     cell_to_vec_index: Vec<Option<usize>>,
     filled_indices_fast: Vec<usize>,
     cell_to_vec_index_fast: Vec<Option<usize>>,
-    spacetime: Vec<Atom>,
-    spacetime_indices: Vec<usize>,
-    spacetime_vec_index: Vec<Option<usize>>,
-    spacetime_data: Vec<GravitonData>,
+    field: GravityField,
+    frame_count: u32,
     selected_atom: Atom,
 }
 
@@ -80,13 +81,13 @@ impl ApplicationHandler for Game {
             WindowEvent::CursorMoved { position, .. } => {
                 self.mouse_position = position;
                 if self.mouse_held {
-                    draw_selected_atom(&self.mouse_position, &mut self.simulation, &mut self.cell_to_vec_index, &mut self.filled_indices, &self.selected_atom, &mut self.spacetime, &mut self.spacetime_indices, &mut self.spacetime_vec_index, &mut self.spacetime_data);
+                    draw_selected_atom(&self.mouse_position, &mut self.simulation, &mut self.cell_to_vec_index, &mut self.filled_indices, &self.selected_atom);
                     detect_ui_click(&self.mouse_position, &mut self.pixel_data);
                 }
             }
             WindowEvent::MouseInput { state, .. } => {
                 if state == ElementState::Pressed {
-                    draw_selected_atom(&self.mouse_position, &mut self.simulation, &mut self.cell_to_vec_index, &mut self.filled_indices, &self.selected_atom, &mut self.spacetime, &mut self.spacetime_indices, &mut self.spacetime_vec_index, &mut self.spacetime_data);
+                    draw_selected_atom(&self.mouse_position, &mut self.simulation, &mut self.cell_to_vec_index, &mut self.filled_indices, &self.selected_atom);
                     detect_ui_click(&self.mouse_position, &mut self.pixel_data);
                     self.mouse_held = true
                 } else {
@@ -116,13 +117,18 @@ impl ApplicationHandler for Game {
 
     // Updates the game state then tells winit to redraw as fast as possible
     fn about_to_wait(&mut self, _event_loop: &winit::event_loop::ActiveEventLoop) {
-        update_spacetime(&mut self.simulation, &mut self.spacetime, &mut self.spacetime_indices, &mut self.spacetime_vec_index, &mut self.spacetime_data);
-        update_state(&mut self.simulation, &mut self.filled_indices, &mut self.cell_to_vec_index, &mut self.filled_indices_fast, &mut self.cell_to_vec_index_fast, &mut self.spacetime_vec_index, &mut self.spacetime_data);
+        // refresh the gravity field every FIELD_EVERY frames (it changes slowly)
+        self.frame_count += 1;
+        if self.frame_count % FIELD_EVERY == 0 {
+            self.field.update(&self.simulation, &self.filled_indices);
+        }
+
+        update_state(&mut self.simulation, &mut self.filled_indices, &mut self.cell_to_vec_index, &mut self.filled_indices_fast, &mut self.cell_to_vec_index_fast, &self.field);
 
         if !self.debug_view {
             update_pixels(&mut self.simulation, &mut self.pixel_data);
         } else {
-            draw_debug_pixels(&mut self.spacetime, &mut self.pixel_data, &mut self.spacetime_vec_index, &mut self.spacetime_data);
+            draw_debug_pixels(&self.field, &mut self.pixel_data);
         }
 
         self.window.as_ref().unwrap().request_redraw();
@@ -201,33 +207,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut filled_indices_fast: Vec<usize> = Vec::new();
     let mut cell_to_vec_index_fast: Vec<Option<usize>> = vec![None; ((WIDTH + BORDER * 2) * (HEIGHT + BORDER * 2)) as usize];
 
-    // create the spacetime layer.  this uses almost identical logic as the matter layer, 
-    // but the only atoms that exist on in are void and gravitons
-    let mut spacetime: Vec<Atom> = vec![Atom::Empty; ((WIDTH + BORDER * 2) * (HEIGHT + BORDER * 2)) as usize];
+    // the gravity field: the matter layer's collective well, warm-started between frames
+    let mut field = GravityField::new();
 
-    let mut spacetime_indices: Vec<usize> = Vec::new();
-    let mut spacetime_vec_index: Vec<Option<usize>> = vec![None; ((WIDTH + BORDER * 2) * (HEIGHT + BORDER * 2)) as usize];
-
-    // gravitons carry data, which is stored here.  This vec is the same size as spacetime_indices
-    // the spacetime indices updating code also updates spacetime_data (but since the indexes)
-    // are the same, they share the same vec_index above
-    let mut spacetime_data: Vec<GravitonData> = Vec::new();
-
-    // create a BORDER for spacetime
-    for y in 0..HEIGHT + BORDER * 2 {
-        for x in 0..WIDTH + BORDER * 2 {
-            let index = (y * (WIDTH + BORDER * 2) + x) as usize;
-            if x <= BORDER {
-                spacetime[index] = Atom::Void;
-            } else if x >= WIDTH + BORDER {
-                spacetime[index] = Atom::Void;
-            } else if y <= BORDER {
-                spacetime[index] = Atom::Void;
-            } else if y >= HEIGHT + BORDER {
-                spacetime[index] = Atom::Void;
-            }
-        }
-    }
+    // tracks which frame we are on so the field refreshes every FIELD_EVERY frames
+    let mut frame_count: u32 = 1;
 
     // For selecting atoms with the keyboard
     let mut selected_atom = Atom::Sand;
@@ -253,10 +237,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         cell_to_vec_index,
         filled_indices_fast,
         cell_to_vec_index_fast,
-        spacetime,
-        spacetime_indices,
-        spacetime_vec_index,
-        spacetime_data,
+        field,
+        frame_count,
         selected_atom,
     };
 
@@ -297,105 +279,49 @@ fn update_pixels(simulation: &mut Vec<Atom>, pixel_data: &mut Vec<u8>) {
     }
 }
 
-// shows the gravitons in the simulation view
-fn draw_debug_pixels(spacetime: &mut Vec<Atom>, pixel_data: &mut Vec<u8>, spacetime_vec_index: &mut Vec<Option<usize>>, spacetime_data:&mut Vec<GravitonData>) {
+// shows the gravity field in the simulation view: hue by pull direction, brightness by strength
+fn draw_debug_pixels(field: &GravityField, pixel_data: &mut Vec<u8>) {
     for y in 0..HEIGHT {
         for x in 0..WIDTH {
-            let sim_index = get_sim_index(x, y);
             let pixel_index = get_pixel_index(x, y);
 
-            match spacetime[sim_index] {
-                Atom::Graviton => {
-                    let vec_index = spacetime_vec_index[sim_index].unwrap();
-                    let brightness = spacetime_data[vec_index].magnitude as f32 / 255.0;
-                    
-                    match spacetime_data[vec_index].direction {
-                        Some(0) => {
-                            // South - Red
-                            pixel_data[pixel_index] = (255.0 * brightness) as u8;
-                            pixel_data[pixel_index + 1] = (0.0 * brightness) as u8;
-                            pixel_data[pixel_index + 2] = (0.0 * brightness) as u8;
-                        }
-                        Some(1) => {
-                            // Southwest - Orange
-                            pixel_data[pixel_index] = (255.0 * brightness) as u8;
-                            pixel_data[pixel_index + 1] = (128.0 * brightness) as u8;
-                            pixel_data[pixel_index + 2] = (0.0 * brightness) as u8;
-                        }
-                        Some(2) => {
-                            // West - Yellow
-                            pixel_data[pixel_index] = (255.0 * brightness) as u8;
-                            pixel_data[pixel_index + 1] = (255.0 * brightness) as u8;
-                            pixel_data[pixel_index + 2] = (0.0 * brightness) as u8;
-                        }
-                        Some(3) => {
-                            // Northwest - Green
-                            pixel_data[pixel_index] = (0.0 * brightness) as u8;
-                            pixel_data[pixel_index + 1] = (255.0 * brightness) as u8;
-                            pixel_data[pixel_index + 2] = (0.0 * brightness) as u8;
-                        }
-                        Some(4) => {
-                            // North - Cyan
-                            pixel_data[pixel_index] = (0.0 * brightness) as u8;
-                            pixel_data[pixel_index + 1] = (255.0 * brightness) as u8;
-                            pixel_data[pixel_index + 2] = (255.0 * brightness) as u8;
-                        }
-                        Some(5) => {
-                            // Northeast - Blue
-                            pixel_data[pixel_index] = (0.0 * brightness) as u8;
-                            pixel_data[pixel_index + 1] = (0.0 * brightness) as u8;
-                            pixel_data[pixel_index + 2] = (255.0 * brightness) as u8;
-                        }
-                        Some(6) => {
-                            // East - Purple
-                            pixel_data[pixel_index] = (128.0 * brightness) as u8;
-                            pixel_data[pixel_index + 1] = (0.0 * brightness) as u8;
-                            pixel_data[pixel_index + 2] = (255.0 * brightness) as u8;
-                        }
-                        Some(7) => {
-                            // Southeast - Pink
-                            pixel_data[pixel_index] = (255.0 * brightness) as u8;
-                            pixel_data[pixel_index + 1] = (0.0 * brightness) as u8;
-                            pixel_data[pixel_index + 2] = (128.0 * brightness) as u8;
-                        }
-                        _ => {
-                            // No direction - White (based on magnitude)
-                            pixel_data[pixel_index] = (255.0 * brightness) as u8;
-                            pixel_data[pixel_index + 1] = (255.0 * brightness) as u8;
-                            pixel_data[pixel_index + 2] = (255.0 * brightness) as u8;
-                        }
-                    }
-                },
-                _ => {
-                    pixel_data[pixel_index] = 20;
-                    pixel_data[pixel_index + 1] = 20;
-                    pixel_data[pixel_index + 2] = 20;
-                }
-            }
+            let (gx, gy) = field.sample(x, y);
+            let magnitude = (gx * gx + gy * gy).sqrt();
+            let (octant, _fuzz) = vector_to_octant(gx, gy);
+
+            // full color at EVENT_HORIZON strength, fading into the dark background at zero
+            let brightness = (magnitude / EVENT_HORIZON).clamp(0.0, 1.0);
+
+            // base color per octant, same palette as the old graviton view
+            let (r, g, b) = match octant {
+                0 => (255, 0, 0),       // South - Red
+                1 => (255, 128, 0),     // Southwest - Orange
+                2 => (255, 255, 0),     // West - Yellow
+                3 => (0, 255, 0),       // Northwest - Green
+                4 => (0, 255, 255),     // North - Cyan
+                5 => (0, 0, 255),       // Northeast - Blue
+                6 => (128, 0, 255),     // East - Purple
+                _ => (255, 0, 128),     // Southeast - Pink
+            };
+
+            pixel_data[pixel_index] = (20.0 + (r as f32 - 20.0) * brightness) as u8;
+            pixel_data[pixel_index + 1] = (20.0 + (g as f32 - 20.0) * brightness) as u8;
+            pixel_data[pixel_index + 2] = (20.0 + (b as f32 - 20.0) * brightness) as u8;
         }
     }
 }
 
 // Updates simulation state: processes all filled cells once, and fast cells 3 times per frame
-fn update_state(simulation: &mut Vec<Atom>, filled_indices: &mut Vec<usize>, cell_to_vec_index: &mut Vec<Option<usize>>, filled_indices_fast: &mut Vec<usize>, cell_to_vec_index_fast: &mut Vec<Option<usize>>, spacetime_vec_index: &mut Vec<Option<usize>>, spacetime_data:&mut Vec<GravitonData>) {
+fn update_state(simulation: &mut Vec<Atom>, filled_indices: &mut Vec<usize>, cell_to_vec_index: &mut Vec<Option<usize>>, filled_indices_fast: &mut Vec<usize>, cell_to_vec_index_fast: &mut Vec<Option<usize>>, field: &GravityField) {
     for _iteration in 0..filled_indices.len() {
         if let Some(index) = get_random_filled_cell(filled_indices){
-            match_simulation(index, simulation, filled_indices, cell_to_vec_index, filled_indices_fast, cell_to_vec_index_fast, spacetime_vec_index, spacetime_data);
+            match_simulation(index, simulation, filled_indices, cell_to_vec_index, filled_indices_fast, cell_to_vec_index_fast, field);
         }
     }
 
     for _iteration in 0..(filled_indices_fast.len() * 3) {
         if let Some(index) = get_random_fast_cell(filled_indices_fast) {
-            match_simulation(index, simulation, filled_indices, cell_to_vec_index, filled_indices_fast, cell_to_vec_index_fast, spacetime_vec_index, spacetime_data);
-        }
-    }
-}
-
-// Updates spacetime state: processes all gravitons once
-fn update_spacetime(simulation: &mut Vec<Atom>, spacetime: &mut Vec<Atom>, spacetime_indices: &mut Vec<usize>, spacetime_vec_index: &mut Vec<Option<usize>>, spacetime_data:&mut Vec<GravitonData>) {
-    for _iteration in 0..spacetime_indices.len() {
-        if let Some(index) = get_random_spacetime_cell(spacetime_indices) {
-            match_spacetime(index, simulation, spacetime, spacetime_indices, spacetime_vec_index, spacetime_data);
+            match_simulation(index, simulation, filled_indices, cell_to_vec_index, filled_indices_fast, cell_to_vec_index_fast, field);
         }
     }
 }
@@ -419,7 +345,7 @@ fn detect_ui_click(position: &PhysicalPosition<f64>, pixel_data: &mut Vec<u8>) {
 
 // this function sucks but I give up on figuring this out
 fn draw_basic_ui(pixel_data: &mut Vec<u8>, font: Font) {
-    let instructions = String::from("press 1 for sand, press 2 for water, press 0 to show gravitons");
+    let instructions = String::from("press 1 for sand, press 2 for water, press 0 to show the gravity field");
     let mut cursor_x = 10;
     let cursor_y = HEIGHT + 10;
     
