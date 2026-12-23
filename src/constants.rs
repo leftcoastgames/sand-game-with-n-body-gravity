@@ -8,17 +8,29 @@ pub const WIDTH: u32 = 750;
 /// Height of the simulation grid and window in pixels
 pub const HEIGHT: u32 = 550;
 
-/// minimum magnitude value for a graviton to remain alive
-pub const GRAVITON_MINIMUM: u8 = 100;
+/// sim cells per gravity field cell (the field runs at 1/FIELD_SCALE resolution)
+pub const FIELD_SCALE: u32 = 4;
 
-/// falloff for graviton magnitude per cell of distance
-pub const GRAVITON_FALLOFF: u8 = 1;
+/// frames between gravity field recomputes (the field changes slowly, planets drift ~1 cell/frame)
+pub const FIELD_EVERY: u32 = 2;
 
-/// "low" magnitude threshold, below this down is random
-pub const MAGNITUDE_THRESHOLD: u8 = 150;
+/// red-black Gauss-Seidel relaxation sweeps per field update
+pub const SOLVER_PASSES: u32 = 40;
 
-/// "high" magnitude threshold, above this down is deterministic
-pub const EVENT_HORIZON: u8 = 200;
+/// coupling between mass density and potential depth (the field's 4*pi*G)
+pub const FIELD_COEFF: f32 = 1.0;
+
+/// mass a single sand atom contributes to the field density
+pub const SAND_MASS: f32 = 1.0;
+
+/// mass a single water atom contributes to the field density
+pub const WATER_MASS: f32 = 0.6;
+
+/// "low" pull threshold, below this down is random (provisional until played)
+pub const MAGNITUDE_THRESHOLD: f32 = 0.75;
+
+/// "high" pull threshold, above this down is deterministic (provisional until played)
+pub const EVENT_HORIZON: f32 = 10.0;
 
 /// width of void border around edge of simulation
 /// must be at least as thick as furthest rule check for safety
