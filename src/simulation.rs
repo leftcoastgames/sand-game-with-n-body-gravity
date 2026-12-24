@@ -1,8 +1,10 @@
 use winit::dpi::PhysicalPosition;
 
-use crate::constants::{BORDER,MAGNITUDE_THRESHOLD,EVENT_HORIZON,GRAVITON_FALLOFF,GRAVITON_MINIMUM,HEIGHT,WIDTH};
+use crate::constants::{BORDER,MAGNITUDE_THRESHOLD,EVENT_HORIZON,HEIGHT,WIDTH};
 
-use crate::utilities::{direction_to_dx,direction_to_dy,vector_to_direction,mark_spacetime_cell, remove_spacetime_cell,is_filled,move_fast_cell,move_filled_cell,mark_fast_cell,remove_fast_cell,get_sim_index,mark_filled_cell,fast_random_range,has_graviton};
+use crate::gravity::{GravityField,vector_to_octant};
+
+use crate::utilities::{is_filled,move_fast_cell,move_filled_cell,mark_fast_cell,remove_fast_cell,get_sim_index,mark_filled_cell,fast_random_range,sim_index_to_xy};
 
 /// Atom types that can exist in the simulation
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -12,7 +14,6 @@ pub enum Atom {
     Water,
     EastWater,
     WestWater,
-    Graviton,
     Void,
 }
 
@@ -50,15 +51,8 @@ impl RotationData {
     }
 }
 
-#[derive(Clone, Copy)]
-pub struct GravitonData {
-    pub magnitude: u8,  // 0 - 255, higher is more gravity
-    pub direction: Option<u8>,  // 1 per 45 degree clockwise rotation, 0 is south
-}
-
 /// Draws the selected atom at the mouse position if the cell is empty
-/// also draws a graviton at the same index on the spacetime layer
-pub fn draw_selected_atom(position: &PhysicalPosition<f64>, simulation: &mut Vec<Atom>, cell_to_vec_index: &mut Vec<Option<usize>>, filled_indices: &mut Vec<usize>, selected_atom: &Atom, spacetime: &mut Vec<Atom>, spacetime_indices: &mut Vec<usize>, spacetime_vec_index: &mut Vec<Option<usize>>, spacetime_data: &mut Vec<GravitonData>) {    
+pub fn draw_selected_atom(position: &PhysicalPosition<f64>, simulation: &mut Vec<Atom>, cell_to_vec_index: &mut Vec<Option<usize>>, filled_indices: &mut Vec<usize>, selected_atom: &Atom) {    
     // get mouse position (rounded to nearest integer for grid coordinates)
     let x = position.x.round();
     let y = position.y.round();
@@ -71,14 +65,6 @@ pub fn draw_selected_atom(position: &PhysicalPosition<f64>, simulation: &mut Vec
             // create selected atom at this position
             simulation[sim_index] = *selected_atom;
             mark_filled_cell(sim_index, filled_indices, cell_to_vec_index);
-
-            // check if a graviton exists on the spacetime layer
-            if !has_graviton(sim_index, spacetime_vec_index) {
-
-                // create graviton with starting parameters at this position
-                mark_spacetime_cell(sim_index, spacetime_indices, spacetime_vec_index, spacetime_data);
-                spacetime[sim_index] = Atom::Graviton;
-            }
         }
     }
 }
@@ -86,31 +72,30 @@ pub fn draw_selected_atom(position: &PhysicalPosition<f64>, simulation: &mut Vec
 /// Processes all cellular automata rules for the atom at the given index
 /// This is the core simulation update function that applies movement rules
 /// based on the atom type and neighboring cells
-pub fn match_simulation(index: usize, simulation: &mut Vec<Atom>, filled_indices: &mut Vec<usize>, cell_to_vec_index: &mut Vec<Option<usize>>, filled_indices_fast: &mut Vec<usize>, cell_to_vec_index_fast: &mut Vec<Option<usize>>, spacetime_vec_index: &mut Vec<Option<usize>>, spacetime_data: &mut Vec<GravitonData>) {
-    // Extract rotation once at the start
-    let rotation = if let Some(vec_idx) = spacetime_vec_index[index] {
-        let graviton_data = spacetime_data[vec_idx];
-        let magnitude = graviton_data.magnitude;
-        let base_direction = graviton_data.direction.unwrap_or(fast_random_range(8) as u8);
-        
-        // Low magnitude: completely random
-        if magnitude < MAGNITUDE_THRESHOLD {
-            fast_random_range(8) as u8
+pub fn match_simulation(index: usize, simulation: &mut Vec<Atom>, filled_indices: &mut Vec<usize>, cell_to_vec_index: &mut Vec<Option<usize>>, filled_indices_fast: &mut Vec<usize>, cell_to_vec_index_fast: &mut Vec<Option<usize>>, field: &GravityField) {
+    // the gravity field decides which way "down" is for this atom
+    let (x, y) = sim_index_to_xy(index);
+    let (gx, gy) = field.sample(x, y);
+    let magnitude = (gx * gx + gy * gy).sqrt();
 
-        // Medium magnitude: biased toward base direction
-        } else if magnitude < EVENT_HORIZON {
-            if fast_random_range(10) < 5 {
-                base_direction
-            } else {
-                fast_random_range(8) as u8
-            }
-
-        // High magnitude: deterministic
-        } else {
-            base_direction
-        }
-    } else {
+    let rotation = if magnitude < MAGNITUDE_THRESHOLD {
+        // weak pull: no direction decided, fall randomly
         fast_random_range(8) as u8
+
+    } else {
+        let (octant, fuzz) = vector_to_octant(gx, gy);
+
+        if magnitude >= EVENT_HORIZON {
+            // strong pull: deterministic fall toward the mass
+            octant
+
+        } else if (fast_random_range(1000) as f32) < fuzz * 1000.0 {
+            // medium pull: fuzziness occasionally rotates to a neighboring octant
+            if fast_random_range(2) == 0 { (octant + 7) % 8 } else { (octant + 1) % 8 }
+
+        } else {
+            octant
+        }
     };
 
     
@@ -330,114 +315,6 @@ pub fn match_simulation(index: usize, simulation: &mut Vec<Atom>, filled_indices
     }
 }
 
-pub fn match_spacetime(index: usize, simulation: &mut Vec<Atom>, spacetime: &mut Vec<Atom>, spacetime_indices: &mut Vec<usize>, spacetime_vec_index: &mut Vec<Option<usize>>, spacetime_data: &mut Vec<GravitonData>) {
-    // Extract rotation once at the start
-    let rotation = if let Some(vec_idx) = spacetime_vec_index[index] {
-        spacetime_data[vec_idx].direction.unwrap_or(fast_random_range(8) as u8)
-    } else {
-        fast_random_range(8) as u8
-    };
-    
-    let rdata = RotationData::new(rotation);
-    
-    match spacetime[index] {
-        Atom::Graviton => {
-            // before checking rules, get data
-            let vec_index: usize = spacetime_vec_index[index].unwrap();
-            let mut magnitude: u8 = 0;
-
-            // step 1: graviton looks for matter in its own cell
-            // +39 if yes
-            if simulation[index] != Atom::Empty && simulation[index] != Atom::Void {
-                magnitude = magnitude.saturating_add(39)
-            }
-
-            // step 2: graviton looks for matter in surrounding cells
-            // +27 per yes
-            for cell in adjacent_cells(index, &rdata) {
-                if simulation[cell] != Atom::Empty && simulation[cell] != Atom::Void {
-                    magnitude = magnitude.saturating_add(27)
-                }
-            }
-
-            // step 3: graviton looks at strength of surrounding gravitons
-            // set strength to no less than highest neighber - graviton_falloff
-            for cell in adjacent_cells(index, &rdata) {
-                if spacetime[cell] == Atom::Graviton {
-                    let vec_index = spacetime_vec_index[cell];
-                    if magnitude < (spacetime_data[vec_index.unwrap()].magnitude) - GRAVITON_FALLOFF {
-                        magnitude = (spacetime_data[vec_index.unwrap()].magnitude) - GRAVITON_FALLOFF;
-                    }
-                }
-            }
-
-            // step 4: die if too weak
-            if magnitude < GRAVITON_MINIMUM {
-                spacetime[index] = Atom::Empty;
-                remove_spacetime_cell(index, spacetime_indices, spacetime_vec_index, spacetime_data);
-                return;
-            }
-
-            // step 5: set calculated magnitude to self
-            spacetime_data[vec_index].magnitude = magnitude;
-
-            // step 6: set direction of self towards local slope maximum
-            // some setup for directional calculation
-            let mut dx: i16 = 0;
-            let mut dy: i16 = 0;
-
-            // calculate slope of neighbors with weighted average
-            // only take into account stronger neighbors than self
-            for cell in adjacent_cells(index, &rdata) {
-                if spacetime[cell] == Atom::Graviton {
-                    let neighbor_vec_index = spacetime_vec_index[cell];
-                    let neighbor_magnitude = spacetime_data[neighbor_vec_index.unwrap()].magnitude;
-
-                    if neighbor_magnitude > magnitude {
-                        let weight = (neighbor_magnitude - magnitude) as i16;
-                        dx -= direction_to_dx(cell, index) * weight;
-                        dy -= direction_to_dy(cell, index) * weight;
-                    }
-                }
-            }
-
-            // set the direction
-            let direction = vector_to_direction(dx, dy);
-
-            // if the direction isn't None, propogate it to all neighbors who have no direction
-            if direction != None {
-                // propogate direction to self
-                spacetime_data[vec_index].direction = direction;
-                for cell in adjacent_cells(index, &rdata) {
-                    if spacetime[cell] == Atom::Graviton {
-                        let neighbor_vec_index = spacetime_vec_index[cell].unwrap();
-                        if spacetime_data[neighbor_vec_index].direction == None {
-                            spacetime_data[neighbor_vec_index].direction = direction;
-                        }
-                    }
-                }
-            }
-            
-
-            // step 7: reproduce if strong enough
-            for cell in adjacent_cells(index, &rdata) {
-                if spacetime[cell] == Atom::Empty {
-                    spacetime[cell] = Atom::Graviton;
-                    mark_spacetime_cell(cell, spacetime_indices, spacetime_vec_index, spacetime_data);          
-
-                    // overwrite default spacetime data values          
-                    let new_vec_index = spacetime_vec_index[cell].unwrap();
-                    spacetime_data[new_vec_index].magnitude = magnitude - GRAVITON_FALLOFF;
-                    spacetime_data[new_vec_index].direction = direction;
-                }
-            }
-        }
-        _ => {
-            println!("Attempted to update state on invalid target (spacetime layer).")
-        }
-    }
-}
-
 /*
     Helper functions for fast rule creation - return simulation array indices for neighboring cells
     These functions make it easy to write cellular automata rules by providing direct access to 
@@ -448,7 +325,7 @@ pub fn match_spacetime(index: usize, simulation: &mut Vec<Atom>, spacetime: &mut
     bounds access.
 
     The master helper is get_rotated_index, which allows for checking CA rules while rotating according
-    to local spacetime.
+    to the local gravity field.
 */
 
 /// Returns index of cell to the northwest (upper-left)
@@ -489,18 +366,4 @@ fn index_s(index: usize, rdata: &RotationData) -> usize {
 /// Returns index of cell to the southeast (lower-right)
 fn index_se(index: usize, rdata: &RotationData) -> usize {
     rdata.rotated_index(index, 7)
-}
-
-/// returns an iterable list of all adjacent cells
-fn adjacent_cells(index: usize, rdata: &RotationData) -> [usize; 8] {
-    [
-        index_nw(index, rdata),
-        index_n(index, rdata),
-        index_ne(index, rdata),
-        index_w(index, rdata),
-        index_e(index, rdata),
-        index_sw(index, rdata),
-        index_s(index, rdata),
-        index_se(index, rdata),
-    ]
 }

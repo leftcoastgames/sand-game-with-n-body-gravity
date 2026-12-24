@@ -1,14 +1,14 @@
 # Sand Game with N-Body Gravity
 
-A cellular automata simulation featuring a parallel "spacetime layer" that simulates gravity through graviton particles. Watch materials like sand and water flow toward gravitational wells created by matter clumping together, forming natural "planets" and discovering Lagrange points in the curvature.
+A cellular automata simulation where every pixel of matter sources a computed gravity field. Watch materials like sand and water flow toward gravitational wells created by matter clumping together, forming natural "planets" and discovering Lagrange points in the curvature.
 
 ## Features
 
-- **Dual-layer simulation**: Matter layer with traditional cellular automata rules, plus a spacetime layer with graviton-based gravity
-- **Dynamic gravity**: Gravitons reproduce and die based on matter distribution, creating emergent gravitational fields
-- **Rule rotation**: Cell rules rotate to follow local gravitational curvature (up to 8 directions)
+- **Computed gravity field**: A warm-started Poisson relaxation solved from the matter distribution — exact multi-pixel superposition, ~1/r falloff
+- **Dynamic gravity**: Draw a planet, and its well deepens and reshapes the whole grid's fall directions
+- **Rule rotation**: Cell rules rotate to follow the local field direction (up to 8 directions)
 - **Interactive sandbox**: Draw materials with your mouse and watch them interact
-- **Debug visualization**: Toggle a special view to see gravitons and their gravitational fields
+- **Debug visualization**: Toggle a special view to see the gravity field, color-coded by pull direction and strength
 - **Multiple material types**: Sand (falls, sinks through water) and Water (flows, spreads)
 
 ## Installation
@@ -54,7 +54,7 @@ cargo run
 **Keyboard:**
 - `1`: Select **Sand** material
 - `2`: Select **Water** material
-- `0`: Toggle **Debug View** (visualizes gravitons with color-coded directions)
+- `0`: Toggle **Debug View** (visualizes the gravity field with color-coded pull directions)
 
 **Window:**
 - Close the window to exit the application
@@ -63,24 +63,23 @@ cargo run
 
 ### How It Works
 
-The simulation uses two parallel cellular automata layers:
+The simulation pairs traditional falling-sand rules with a computed gravity field:
 
 1. **Matter Layer**: Traditional falling sand-style rules for atoms
-2. **Spacetime Layer**: Gravitons that simulate gravity based on matter distribution
+2. **Gravity Field**: A quarter-resolution potential solved from the matter distribution each frame
 
-**Graviton Mechanics:**
-- Gravitons appear wherever you place matter
-- Graviton magnitude increases with nearby matter
-- Strong gravitons reproduce to adjacent cells
-- Weak gravitons die
-- Gravitons point toward the strongest neighbor, creating a gravitational field
+**Field Mechanics:**
+- Every matter pixel contributes mass to the field (sand 1.0, water 0.6)
+- The potential relaxes toward the Poisson solution with warm-started Gauss-Seidel sweeps
+- Because the equation is linear, gravity superposes exactly — the field is the sum of every source pixel
+- The 2D potential decays ~1/r, so a planet's pull reaches across the whole grid
 
 **Rule Rotation:**
-- Cells read the local graviton's direction
-- Rules rotate to match the gravitational curvature
-- Low gravity: Random direction
-- Medium gravity: 50% chance toward gravity direction
-- High gravity: Always moves toward gravity direction
+- Cells sample the field's fall vector at their position
+- Rules rotate to align "down" with the local field
+- Weak pull: random direction
+- Medium pull: best-fit direction with fuzz-driven rotation
+- Strong pull: always moves along the field
 
 ### Performance
 
@@ -95,10 +94,11 @@ The simulation uses two parallel cellular automata layers:
 sand-game-with-n-body-gravity/
 ├── src/
 │   ├── main.rs          # Window setup, event loop, rendering
-│   ├── simulation.rs    # Atom types, CA rules, spacetime mechanics
+│   ├── simulation.rs    # Atom types, CA rules, field-driven rotation
+│   ├── gravity.rs       # The gravity field: Poisson relaxation, sampling
 │   ├── utilities.rs     # Index tracking, helper functions
 │   └── constants.rs     # Simulation dimensions, physics constants
-├── .memory-bank/        # Development documentation
+├── docs/                # Development documentation
 ├── Cargo.toml           # Rust project configuration
 └── README.md            # This file
 ```
@@ -109,10 +109,13 @@ You can modify these constants in `src/constants.rs`:
 
 - `WIDTH`: Simulation width (default: 750)
 - `HEIGHT`: Simulation height (default: 550)
-- `GRAVITON_MINIMUM`: Minimum magnitude for graviton survival (default: 100)
-- `GRAVITON_FALLOFF`: Magnitude loss per cell distance (default: 1)
-- `MAGNITUDE_THRESHOLD`: Low slope threshold (default: 150)
-- `EVENT_HORIZON`: High slope threshold (default: 200)
+- `FIELD_SCALE`: Play cells per gravity field cell (default: 4)
+- `FIELD_EVERY`: Frames between field refreshes (default: 2)
+- `SOLVER_PASSES`: Gauss-Seidel sweeps per refresh (default: 40)
+- `FIELD_COEFF`: Density-to-potential coupling (default: 1.0)
+- `SAND_MASS` / `WATER_MASS`: Per-atom mass weights (default: 1.0 / 0.6)
+- `MAGNITUDE_THRESHOLD`: Weak pull threshold (default: 0.75)
+- `EVENT_HORIZON`: Strong pull threshold (default: 10.0)
 - `BORDER`: Void boundary width (default: 5)
 
 ### Adding New Atom Types

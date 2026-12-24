@@ -8,14 +8,15 @@ standardized map) → feature issues (the atoms) → a feature branch
 
 ## Now
 
-- [x] migrate to the tracker: this ROADMAP, the issues, the stub (#8)
-- [x] the universal gates: tests, map, credits on; the comments + a11y stubs cite #13/#14
+- [ ] the graviton vector-directions rework, scoped to B1 (the brainstorm: #9, docs/gravity-field-options.md)
 
 ## Next
 
-- [ ] the graviton vector-directions rework (the brainstorm: #9)
+- [ ] playtest B1's constants (MAGNITUDE_THRESHOLD, EVENT_HORIZON) and tune
 
 ## Later
 
+- the B2 multigrid solver (kills the cold-start and warm-start lag flaws)
+- the consumer-side velocity state (true orbits)
 - the sandbox stays a Rust playground; the learning notes live in the
   dev log, the numbers stay provisional until played

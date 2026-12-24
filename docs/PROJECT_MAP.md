@@ -9,19 +9,75 @@ docstrings in the `.rs` sources and re-run the generator.
 
 - `pub const HEIGHT` — Height of the simulation grid and window in pixels
 
-- `pub const GRAVITON_MINIMUM` — minimum magnitude value for a graviton to remain alive
+- `pub const FIELD_SCALE` — sim cells per gravity field cell (the field runs at 1/FIELD_SCALE resolution)
 
-- `pub const GRAVITON_FALLOFF` — falloff for graviton magnitude per cell of distance
+- `pub const FIELD_EVERY` — frames between gravity field recomputes (the field changes slowly, planets drift ~1 cell/frame)
 
-- `pub const MAGNITUDE_THRESHOLD` — "low" magnitude threshold, below this down is random
+- `pub const SOLVER_PASSES` — red-black Gauss-Seidel relaxation sweeps per field update
 
-- `pub const EVENT_HORIZON` — "high" magnitude threshold, above this down is deterministic
+- `pub const FIELD_COEFF` — coupling between mass density and potential depth (the field's 4*pi*G)
+
+- `pub const SAND_MASS` — mass a single sand atom contributes to the field density
+
+- `pub const WATER_MASS` — mass a single water atom contributes to the field density
+
+- `pub const MAGNITUDE_THRESHOLD` — "low" pull threshold, below this down is random (provisional until played)
+
+- `pub const EVENT_HORIZON` — "high" pull threshold, above this down is deterministic (provisional until played)
 
 - `pub const BORDER` — must be at least as thick as furthest rule check for safety
+
+## `src/gravity.rs`
+
+gravity — the gravity field: a warm-started Poisson relaxation (plan B1) Produces: GravityField — the fall vector (gx, gy) the matter layer samples each frame Consumes: the matter layer (filled_indices plus per-atom mass) as the field's mass density
+
+- `pub struct GravityField` — The gravity field: a quarter-resolution potential, warm-started, with cached fall vectors
+
+- `fn default` — _(undocumented)_
+
+- `pub fn new` — Creates an empty field covering the play area at 1/FIELD_SCALE resolution
+
+- `pub fn update` — Rebuilds the density, relaxes the potential, and refreshes the cached fall vectors
+
+- `pub fn sample` — Bilinearly interpolates the fall vector at play-area coordinates (x, y)
+
+- `fn rebuild_density` — _(undocumented)_
+
+- `fn relax_potential` — _(undocumented)_
+
+- `fn refresh_gradients` — _(undocumented)_
+
+- `fn mass_of` — _(undocumented)_
+
+- `pub fn vector_to_octant` — Converts a continuous fall vector into its best-fit octant plus a fuzziness measure
+
+- `mod tests` — _(undocumented)_
+
+- `fn sand_block` — _(undocumented)_
+
+- `fn two_clumps` — _(undocumented)_
+
+- `fn magnitude_at` — _(undocumented)_
+
+- `fn field_covers_the_play_area_at_quarter_resolution` — _(undocumented)_
+
+- `fn a_central_mass_pulls_every_surrounding_point_inward` — _(undocumented)_
+
+- `fn the_pull_decays_with_distance` — _(undocumented)_
+
+- `fn two_equal_masses_null_out_at_the_midpoint` — _(undocumented)_
+
+- `fn removing_all_mass_decays_the_field` — _(undocumented)_
+
+- `fn the_octant_encoding_matches_the_compass` — _(undocumented)_
+
+- `fn calibration_probe` — _(undocumented)_
 
 ## `src/main.rs`
 
 - `mod constants` — _(undocumented)_
+
+- `mod gravity` — _(undocumented)_
 
 - `mod simulation` — _(undocumented)_
 
@@ -43,8 +99,6 @@ docstrings in the `.rs` sources and re-run the generator.
 
 - `fn update_state` — _(undocumented)_
 
-- `fn update_spacetime` — _(undocumented)_
-
 - `fn detect_ui_click` — _(undocumented)_
 
 - `fn draw_basic_ui` — _(undocumented)_
@@ -61,13 +115,9 @@ docstrings in the `.rs` sources and re-run the generator.
 
 - `fn rotated_index` — _(undocumented)_
 
-- `pub struct GravitonData` — _(undocumented)_
-
-- `pub fn draw_selected_atom` — also draws a graviton at the same index on the spacetime layer
+- `pub fn draw_selected_atom` — Draws the selected atom at the mouse position if the cell is empty
 
 - `pub fn match_simulation` — based on the atom type and neighboring cells
-
-- `pub fn match_spacetime` — _(undocumented)_
 
 - `fn index_nw` — Returns index of cell to the northwest (upper-left)
 
@@ -85,13 +135,13 @@ docstrings in the `.rs` sources and re-run the generator.
 
 - `fn index_se` — Returns index of cell to the southeast (lower-right)
 
-- `fn adjacent_cells` — returns an iterable list of all adjacent cells
-
 ## `src/utilities.rs`
 
 - `pub fn get_sim_index` — Accounts for the BORDER around the simulation
 
 - `pub fn get_pixel_index` — Returns index in the RGBA buffer (4 bytes per pixel)
+
+- `pub fn sim_index_to_xy` — Only meaningful for matter cells inside the border
 
 - `pub fn mark_filled_cell` — Does nothing if the cell is already filled
 
@@ -111,25 +161,9 @@ docstrings in the `.rs` sources and re-run the generator.
 
 - `pub fn is_filled` — Checks if a cell is currently filled (tracked in the filled_indices system)
 
-- `pub fn has_graviton` — Check for a graviton on the spacetime layer
-
 - `static RNG` — _(undocumented)_
 
 - `pub fn fast_random_u32` — _(undocumented)_
 
 - `pub fn fast_random_range` — _(undocumented)_
-
-- `pub fn mark_spacetime_cell` — Operates on the spacetime layer, NOT the matter layer
-
-- `pub fn remove_spacetime_cell` — Operates on the spacetime layer, NOT the matter layer
-
-- `pub fn move_spacetime_cell` — Operates on the spacetime layer, NOT the matter layer
-
-- `pub fn get_random_spacetime_cell` — Get a random filled cell from the spacetime layer
-
-- `pub fn direction_to_dx` — _(undocumented)_
-
-- `pub fn direction_to_dy` — _(undocumented)_
-
-- `pub fn vector_to_direction` — _(undocumented)_
 

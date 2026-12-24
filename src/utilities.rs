@@ -1,7 +1,6 @@
 use std::cell::Cell;
 
 use crate::constants::{WIDTH,BORDER};
-use crate::simulation::GravitonData;
 
 /*
     These helper functions make it easier to use x and y coordinates to manipulate the cells.
@@ -30,6 +29,15 @@ pub fn get_sim_index(x: u32, y: u32) -> usize {
 /// Returns index in the RGBA buffer (4 bytes per pixel)
 pub fn get_pixel_index(x: u32, y: u32) -> usize {
     ((y * (WIDTH + 50) + x) * 4) as usize
+}
+
+/// Decodes a simulation index into its play-area (x, y) coordinates
+/// Only meaningful for matter cells inside the border
+pub fn sim_index_to_xy(sim_index: usize) -> (u32, u32) {
+    let stride = (WIDTH + BORDER * 2) as usize;
+    let x = (sim_index % stride) as u32 - BORDER;
+    let y = (sim_index / stride) as u32 - BORDER;
+    (x, y)
 }
 
 // ============================================================================
@@ -177,11 +185,6 @@ pub fn is_filled(sim_index: usize, cell_to_vec_index: &Vec<Option<usize>>) -> bo
     cell_to_vec_index[sim_index].is_some()
 }
 
-/// Check for a graviton on the spacetime layer
-pub fn has_graviton(sim_index: usize, spacetime_vec_index: &Vec<Option<usize>>) -> bool {
-    spacetime_vec_index[sim_index].is_some()
-}
-
 thread_local! {
     static RNG: Cell<u64> = Cell::new(0x123456789ABCDEF);
 }
@@ -197,98 +200,4 @@ pub fn fast_random_u32() -> u32 {
 
 pub fn fast_random_range(n: u32) -> u32 {
     (fast_random_u32() as u64 * n as u64 >> 32) as u32
-}
-
-/// Marks an empty cell as filled (adds to tracking system)
-/// Operates on the spacetime layer, NOT the matter layer
-pub fn mark_spacetime_cell(spacetime_index: usize, spacetime_indices: &mut Vec<usize>, spacetime_vec_index: &mut Vec<Option<usize>>, spacetime_data: &mut Vec<GravitonData>) {
-    // don't add if already filled
-    if spacetime_vec_index[spacetime_index].is_some() {
-        return;
-    }
-
-    // add to filled_indices and record position
-    spacetime_vec_index[spacetime_index] = Some(spacetime_indices.len());
-    spacetime_indices.push(spacetime_index);
-
-    // record default magnitude and direction
-    spacetime_data.push(GravitonData { magnitude: 100, direction: None })
-}
-
-/// Marks a filled cell as empty (removes from tracking system)
-/// Operates on the spacetime layer, NOT the matter layer
-pub fn remove_spacetime_cell(spacetime_index: usize, spacetime_indices: &mut Vec<usize>, spacetime_vec_index: &mut Vec<Option<usize>>, spacetime_data: &mut Vec<GravitonData>) {
-    // get position in filled_indices, skip operation if already empty
-    let index = match spacetime_vec_index[spacetime_index] {
-        Some(x) => x,
-        None => return,
-    };
-    
-    // remove using swap_remove (O(1) operation)
-    spacetime_indices.swap_remove(index);
-    spacetime_vec_index[spacetime_index] = None;
-
-    // remove associated spacetime data using swap_remove
-    spacetime_data.swap_remove(index);
-    
-    // update the cell that got swapped in (it now has a new position)
-    // spacetime_indices and _data both use identical indices,
-    // so this should now point to the correct location in both
-    if index < spacetime_indices.len() {
-        let swapped_spacetime_index = spacetime_indices[index];
-        spacetime_vec_index[swapped_spacetime_index] = Some(index);
-    }
-}
-
-/// Moves a filled cell from one position to another in the tracking system
-/// Operates on the spacetime layer, NOT the matter layer
-pub fn move_spacetime_cell(from: usize, to: usize, spacetime_indices: &mut Vec<usize>, spacetime_vec_index: &mut Vec<Option<usize>>, spacetime_data: &mut Vec<GravitonData>) {
-    mark_spacetime_cell(from, spacetime_indices, spacetime_vec_index, spacetime_data);
-    remove_spacetime_cell(to, spacetime_indices, spacetime_vec_index, spacetime_data);
-}
-
-/// Get a random filled cell from the spacetime layer
-pub fn get_random_spacetime_cell(spacetime_indices: &Vec<usize>) -> Option<usize> {
-    if spacetime_indices.is_empty() {
-        return None;
-    }
-    
-    // XOR shift random number generation and index generation
-    let random_number = fast_random_u32();
-    let random_spacetime_index = (random_number as usize) % spacetime_indices.len();
-    
-    Some(spacetime_indices[random_spacetime_index])
-}
-
-/*
-    Helpers for directional calculations
-*/
-
-// Get dx component from simulation/spacetime indices
-pub fn direction_to_dx(from: usize, to: usize) -> i16 {
-    let from_x = from as i16 % (WIDTH + BORDER * 2) as i16;
-    let to_x = to as i16 % (WIDTH + BORDER * 2) as i16;
-    (to_x - from_x).signum()
-}
-
-// Get dy component from simulation/spacetime indices  
-pub fn direction_to_dy(from: usize, to: usize) -> i16 {
-    let from_y = from as i16 / (WIDTH + BORDER * 2) as i16;
-    let to_y = to as i16 / (WIDTH + BORDER * 2) as i16;
-    (to_y - from_y).signum()
-}
-
-// Convert dx, dy to direction code (1-8)
-pub fn vector_to_direction(dx: i16, dy: i16) -> Option<u8> {
-    match (dx, dy) {
-        (0, 1) => Some(0),
-        (-1, 1) => Some(1),
-        (-1, 0) => Some(2),
-        (-1, -1) => Some(3),
-        (0, -1) => Some(4),
-        (1, -1) => Some(5),
-        (1, 0) => Some(6),
-        (1, 1) => Some(7),
-        _ => None,
-    }
 }
