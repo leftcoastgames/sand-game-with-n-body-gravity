@@ -1,3 +1,6 @@
+//! The winit 0.30 ApplicationHandler shell — the window, the input, and the per-frame update pump.
+//! Produces: the Game handler struct, the pixel buffer, and main()'s event loop.
+//! Consumes: constants, simulation, and utilities; fontdue for text; pixels for the surface.
 // external crates
 use fontdue::Font;
 
@@ -21,9 +24,7 @@ use crate::simulation::{Atom,GravitonData,draw_selected_atom,match_simulation,ma
 mod utilities;
 use crate::utilities::{get_pixel_index,get_random_fast_cell,get_random_filled_cell,get_sim_index,get_random_spacetime_cell};
 
-// the game state lives in the handler struct — winit 0.30 replaced the
-// event-loop closure with ApplicationHandler, so everything the old
-// closure captured becomes fields here instead.
+// the game state lives in the handler struct — winit 0.30's ApplicationHandler turns the old closure's captures into fields
 struct Game {
     window: Option<Arc<Window>>,
     pixels: Option<Pixels<'static>>,
@@ -135,10 +136,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut pixel_data: Vec<u8> = vec![0; ((WIDTH + 50) * (HEIGHT + 50) * 4) as usize];
     
-    // populates the pixels vec<u8> with an initial dark background
-    // RGBA format: 4 bytes per pixel (Red, Green, Blue, Alpha)
-    // Alpha is initialized at game start, but never updated because
-    // pixels crate doesn't really use it.
+    // an initial dark RGBA background — alpha is set here and never touched again (the pixels crate ignores it)
     for y in 0..HEIGHT {
         for x in 0..WIDTH {
             let index = get_pixel_index(x, y);
@@ -196,21 +194,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut filled_indices: Vec<usize> = Vec::new();
     let mut cell_to_vec_index: Vec<Option<usize>> = vec![None; ((WIDTH + BORDER * 2) * (HEIGHT + BORDER * 2)) as usize];
 
-    // These register atoms that I want to move FAST, like flowing liquids. Fast atoms get 
-    // extra passes per frame. They use almost identical functions to the regular filled indices.
+    // the fast lane: atoms that move FAST (flowing liquids) get extra passes per frame, mirroring the regular filled-index functions
     let mut filled_indices_fast: Vec<usize> = Vec::new();
     let mut cell_to_vec_index_fast: Vec<Option<usize>> = vec![None; ((WIDTH + BORDER * 2) * (HEIGHT + BORDER * 2)) as usize];
 
-    // create the spacetime layer.  this uses almost identical logic as the matter layer, 
-    // but the only atoms that exist on in are void and gravitons
+    // the spacetime layer — the matter layer's logic, but only void and gravitons live in it
     let mut spacetime: Vec<Atom> = vec![Atom::Empty; ((WIDTH + BORDER * 2) * (HEIGHT + BORDER * 2)) as usize];
 
     let mut spacetime_indices: Vec<usize> = Vec::new();
     let mut spacetime_vec_index: Vec<Option<usize>> = vec![None; ((WIDTH + BORDER * 2) * (HEIGHT + BORDER * 2)) as usize];
 
-    // gravitons carry data, which is stored here.  This vec is the same size as spacetime_indices
-    // the spacetime indices updating code also updates spacetime_data (but since the indexes)
-    // are the same, they share the same vec_index above
+    // graviton payloads, one per spacetime index — updates share the same vec_index as the indices vec
     let mut spacetime_data: Vec<GravitonData> = Vec::new();
 
     // create a BORDER for spacetime
@@ -426,8 +420,7 @@ fn draw_basic_ui(pixel_data: &mut Vec<u8>, font: Font) {
     for letter in instructions.chars() {
         let (metrics, bitmap) = font.rasterize(letter, 30.0);
 
-        // calculate where the glyph should start
-        // there is a problem with how I am aligning this but no matterr how many examples I read online I can not figure it out
+        // glyph start — the alignment math is off somehow, and no amount of online examples has explained it yet
         let glyph_start_x = cursor_x as i32 + metrics.xmin;
         let glyph_start_y = cursor_y as i32 + (30.0 - metrics.bounds.height).round() as i32 - metrics.ymin;
 

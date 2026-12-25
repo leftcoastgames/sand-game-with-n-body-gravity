@@ -1,6 +1,6 @@
-// Simulation and window dimensions
-// TODO: make this configurable (e.g., via command line args or config file)
-// TODO: separate window size from simulation size (for scaling/zooming)
+//! Simulation and window dimensions — config via args or a config file is a TODO, so is separating window size from simulation size.
+//! Produces: the shared constants (WIDTH, HEIGHT, GRAVITON_MINIMUM, ...) every module reads.
+//! Consumes: nothing — the leaf of the crate.
 
 /// Width of the simulation grid and window in pixels
 pub const WIDTH: u32 = 750;
