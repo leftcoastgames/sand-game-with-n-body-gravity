@@ -1,3 +1,6 @@
+//! The atom rules — sand, water, gravitons, and the spacetime layer's update pass.
+//! Produces: Atom, GravitonData, the rotation index helpers, and the per-cell rule matches (match_simulation / match_spacetime).
+//! Consumes: constants (borders, thresholds), utilities (index math, random, cell tracking), winit's PhysicalPosition.
 use winit::dpi::PhysicalPosition;
 
 use crate::constants::{BORDER,MAGNITUDE_THRESHOLD,EVENT_HORIZON,GRAVITON_FALLOFF,GRAVITON_MINIMUM,HEIGHT,WIDTH};
@@ -16,7 +19,7 @@ pub enum Atom {
     Void,
 }
 
-// directional offsets for rotation logic   
+/// The eight neighbor offsets for rotation logic — one step per 45° clockwise.
 pub const DIRECTION_OFFSETS: [(i16, i16); 8] = [
     (0, 1),
     (-1, 1),
@@ -50,6 +53,7 @@ impl RotationData {
     }
 }
 
+/// A graviton's payload: its pull magnitude and its tilt direction.
 #[derive(Clone, Copy)]
 pub struct GravitonData {
     pub magnitude: u8,  // 0 - 255, higher is more gravity
@@ -146,8 +150,7 @@ pub fn match_simulation(index: usize, simulation: &mut Vec<Atom>, filled_indices
                     }
                 }
 
-            // Rules 5 & 6: Density with spreading - sand sinks through water diagonally (33% chance, 50/50 direction)
-            // direction choice is required here, despite not being used elsewhere, because the 33% chance mechanic causes a massive west-movement bias without it
+            // Rules 5 & 6: density with spreading — sand sinks through water diagonally (33% chance, 50/50 direction; the coin is required or the 33% mechanic biases west hard)
             } else if fast_random_range(3) == 0 {
                 if fast_random_range(2) == 0 {
                     // Try southwest diagonal
@@ -178,8 +181,7 @@ pub fn match_simulation(index: usize, simulation: &mut Vec<Atom>, filled_indices
                 simulation[index_s(index, &rdata)] = Atom::Water;
                 move_filled_cell(index, index_s(index, &rdata), filled_indices, cell_to_vec_index)
 
-            // Rules 2 & 3: Gravity with spreading - water slides diagonally into empty space
-            // Becomes directional water (EastWater or WestWater) to enable faster horizontal flow
+            // Rules 2 & 3: gravity with spreading — water slides diagonally into empty space, becoming directional (East/West) for faster horizontal flow
             } else if simulation[index_sw(index, &rdata)] == Atom::Empty {
                 simulation[index] = Atom::Empty;
                 simulation[index_sw(index, &rdata)] = Atom::WestWater;
@@ -229,8 +231,7 @@ pub fn match_simulation(index: usize, simulation: &mut Vec<Atom>, filled_indices
                 move_filled_cell(index, index_sw(index, &rdata), filled_indices, cell_to_vec_index);
                 move_fast_cell(index, index_sw(index, &rdata), filled_indices_fast, cell_to_vec_index_fast);
 
-            // Rules 3-6: Horizontal flow - move westward across empty space, trying further distances first
-            // Check 4 cells to the west
+            // Rules 3-6: horizontal flow — move westward across empty space, trying further distances first (up to 4 cells)
             } else if simulation[index_w(index_w(index_w(index_w(index, &rdata), &rdata), &rdata), &rdata)] == Atom::Empty && simulation[index_w(index_w(index_w(index, &rdata), &rdata), &rdata)] == Atom::Empty && simulation[index_w(index_w(index, &rdata), &rdata)] == Atom::Empty && simulation[index_w(index, &rdata)] == Atom::Empty {
                 simulation[index] = Atom::Empty;
                 simulation[index_w(index_w(index_w(index_w(index, &rdata), &rdata), &rdata), &rdata)] = Atom::WestWater;
@@ -288,8 +289,7 @@ pub fn match_simulation(index: usize, simulation: &mut Vec<Atom>, filled_indices
                     move_filled_cell(index, index_se(index, &rdata), filled_indices, cell_to_vec_index);
                     move_fast_cell(index, index_se(index, &rdata), filled_indices_fast, cell_to_vec_index_fast);
 
-                // Rules 3-6: Horizontal flow - move eastward across empty space, trying further distances first
-                // Check 4 cells to the east
+                // Rules 3-6: horizontal flow — move eastward across empty space, trying further distances first (up to 4 cells)
                 } else if simulation[index_e(index_e(index_e(index_e(index, &rdata), &rdata), &rdata), &rdata)] == Atom::Empty && simulation[index_e(index_e(index_e(index, &rdata), &rdata), &rdata)] == Atom::Empty && simulation[index_e(index_e(index, &rdata), &rdata)] == Atom::Empty && simulation[index_e(index, &rdata)] == Atom::Empty {
                     simulation[index] = Atom::Empty;
                     simulation[index_e(index_e(index_e(index_e(index, &rdata), &rdata), &rdata), &rdata)] = Atom::EastWater;
@@ -330,6 +330,7 @@ pub fn match_simulation(index: usize, simulation: &mut Vec<Atom>, filled_indices
     }
 }
 
+/// The spacetime layer's per-cell pass: gravitons sense nearby matter and kin, then re-aim down the local gravity slope.
 pub fn match_spacetime(index: usize, simulation: &mut Vec<Atom>, spacetime: &mut Vec<Atom>, spacetime_indices: &mut Vec<usize>, spacetime_vec_index: &mut Vec<Option<usize>>, spacetime_data: &mut Vec<GravitonData>) {
     // Extract rotation once at the start
     let rotation = if let Some(vec_idx) = spacetime_vec_index[index] {
@@ -346,22 +347,19 @@ pub fn match_spacetime(index: usize, simulation: &mut Vec<Atom>, spacetime: &mut
             let vec_index: usize = spacetime_vec_index[index].unwrap();
             let mut magnitude: u8 = 0;
 
-            // step 1: graviton looks for matter in its own cell
-            // +39 if yes
+            // step 1: graviton looks for matter in its own cell — +39 if yes
             if simulation[index] != Atom::Empty && simulation[index] != Atom::Void {
                 magnitude = magnitude.saturating_add(39)
             }
 
-            // step 2: graviton looks for matter in surrounding cells
-            // +27 per yes
+            // step 2: graviton looks for matter in surrounding cells — +27 per yes
             for cell in adjacent_cells(index, &rdata) {
                 if simulation[cell] != Atom::Empty && simulation[cell] != Atom::Void {
                     magnitude = magnitude.saturating_add(27)
                 }
             }
 
-            // step 3: graviton looks at strength of surrounding gravitons
-            // set strength to no less than highest neighber - graviton_falloff
+            // step 3: graviton reads the strength of surrounding gravitons — never weaker than the strongest neighbor minus the falloff
             for cell in adjacent_cells(index, &rdata) {
                 if spacetime[cell] == Atom::Graviton {
                     let vec_index = spacetime_vec_index[cell];
@@ -381,13 +379,11 @@ pub fn match_spacetime(index: usize, simulation: &mut Vec<Atom>, spacetime: &mut
             // step 5: set calculated magnitude to self
             spacetime_data[vec_index].magnitude = magnitude;
 
-            // step 6: set direction of self towards local slope maximum
-            // some setup for directional calculation
+            // step 6: set direction toward the local slope maximum — the weighted-average setup
             let mut dx: i16 = 0;
             let mut dy: i16 = 0;
 
-            // calculate slope of neighbors with weighted average
-            // only take into account stronger neighbors than self
+            // calculate the neighbor slope as a weighted average — only neighbors stronger than self count
             for cell in adjacent_cells(index, &rdata) {
                 if spacetime[cell] == Atom::Graviton {
                     let neighbor_vec_index = spacetime_vec_index[cell];

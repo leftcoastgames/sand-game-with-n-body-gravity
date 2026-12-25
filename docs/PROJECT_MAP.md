@@ -5,6 +5,8 @@ docstrings in the `.rs` sources and re-run the generator.
 
 ## `src/constants.rs`
 
+Simulation and window dimensions — config via args or a config file is a TODO, so is separating window size from simulation size. Produces: the shared constants (WIDTH, HEIGHT, GRAVITON_MINIMUM, ...) every module reads. Consumes: nothing — the leaf of the crate.
+
 - `pub const WIDTH` — Width of the simulation grid and window in pixels
 
 - `pub const HEIGHT` — Height of the simulation grid and window in pixels
@@ -20,6 +22,8 @@ docstrings in the `.rs` sources and re-run the generator.
 - `pub const BORDER` — must be at least as thick as furthest rule check for safety
 
 ## `src/main.rs`
+
+The winit 0.30 ApplicationHandler shell — the window, the input, and the per-frame update pump. Produces: the Game handler struct, the pixel buffer, and main()'s event loop. Consumes: constants, simulation, and utilities; fontdue for text; pixels for the surface.
 
 - `mod constants` — _(undocumented)_
 
@@ -51,9 +55,11 @@ docstrings in the `.rs` sources and re-run the generator.
 
 ## `src/simulation.rs`
 
+The atom rules — sand, water, gravitons, and the spacetime layer's update pass. Produces: Atom, GravitonData, the rotation index helpers, and the per-cell rule matches (match_simulation / match_spacetime). Consumes: constants (borders, thresholds), utilities (index math, random, cell tracking), winit's PhysicalPosition.
+
 - `pub enum Atom` — Atom types that can exist in the simulation
 
-- `pub const DIRECTION_OFFSETS` — _(undocumented)_
+- `pub const DIRECTION_OFFSETS` — The eight neighbor offsets for rotation logic — one step per 45° clockwise.
 
 - `struct RotationData` — _(undocumented)_
 
@@ -61,13 +67,13 @@ docstrings in the `.rs` sources and re-run the generator.
 
 - `fn rotated_index` — _(undocumented)_
 
-- `pub struct GravitonData` — _(undocumented)_
+- `pub struct GravitonData` — A graviton's payload: its pull magnitude and its tilt direction.
 
 - `pub fn draw_selected_atom` — also draws a graviton at the same index on the spacetime layer
 
 - `pub fn match_simulation` — based on the atom type and neighboring cells
 
-- `pub fn match_spacetime` — _(undocumented)_
+- `pub fn match_spacetime` — The spacetime layer's per-cell pass: gravitons sense nearby matter and kin, then re-aim down the local gravity slope.
 
 - `fn index_nw` — Returns index of cell to the northwest (upper-left)
 
@@ -88,6 +94,8 @@ docstrings in the `.rs` sources and re-run the generator.
 - `fn adjacent_cells` — returns an iterable list of all adjacent cells
 
 ## `src/utilities.rs`
+
+Cell-index helpers — x/y coordinates to flat-Vec indices for the simulation, spacetime, and pixel buffers. Produces: the index math, the filled/fast cell tracking, the xorshift RNG, and the direction converters. Consumes: constants (WIDTH, BORDER) and simulation's GravitonData.
 
 - `pub fn get_sim_index` — Accounts for the BORDER around the simulation
 
@@ -115,9 +123,9 @@ docstrings in the `.rs` sources and re-run the generator.
 
 - `static RNG` — _(undocumented)_
 
-- `pub fn fast_random_u32` — _(undocumented)_
+- `pub fn fast_random_u32` — One xorshift64 step — the raw fast PRNG word behind fast_random_range.
 
-- `pub fn fast_random_range` — _(undocumented)_
+- `pub fn fast_random_range` — A fast uniform draw in 0..n — a multiply-shift over fast_random_u32.
 
 - `pub fn mark_spacetime_cell` — Operates on the spacetime layer, NOT the matter layer
 
@@ -127,9 +135,9 @@ docstrings in the `.rs` sources and re-run the generator.
 
 - `pub fn get_random_spacetime_cell` — Get a random filled cell from the spacetime layer
 
-- `pub fn direction_to_dx` — _(undocumented)_
+- `pub fn direction_to_dx` — The dx sign between two cell indices — the horizontal step direction.
 
-- `pub fn direction_to_dy` — _(undocumented)_
+- `pub fn direction_to_dy` — The dy sign between two cell indices — the vertical step direction.
 
-- `pub fn vector_to_direction` — _(undocumented)_
+- `pub fn vector_to_direction` — The direction code (1-8) for a dx/dy step — 0 is south, one per 45° clockwise.
 
