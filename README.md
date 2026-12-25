@@ -3,6 +3,8 @@
 A falling-sand automata with a graviton spacetime layer — matter clumps
 into planets and hides Lagrange points in the curvature.
 
+![The sandbox: sand, water, terrain steps, and the graviton debug view](docs/assets/hero.png)
+
 [![Documentation Status](https://readthedocs.org/projects/sand-game-with-n-body-gravity/badge/?version=latest)](https://sand-game-with-n-body-gravity.readthedocs.io/en/latest/)
 
 Status: experimental · the learning Rust sandbox — gravitons included
