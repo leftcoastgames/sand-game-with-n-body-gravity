@@ -1,13 +1,11 @@
 # instructions.md — Agent Rules for sand-game-with-n-body-gravity
 
-**mode: learning**
+class: experimental game
 
-class: game
-
-gates: tests on, map on, comments stub(#13), a11y stub(#14), credits on
+gates: tests on, map on, comments stub(#14), a11y stub(#13), credits on
 
 The universal law lives in `AGENTS.md` (the shared standards file this repo
-symlinks); the `learning` mode there is THIS repo's standing law:
+symlinks); the learning charter below is THIS repo's standing law:
 
 > The user is here to learn Rust by coding a "sand game". The principle
 > rule: the user MUST write all code themselves, and they use the AI agent
