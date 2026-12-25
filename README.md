@@ -1,6 +1,11 @@
 # Sand Game with N-Body Gravity
 
-A cellular automata simulation featuring a parallel "spacetime layer" that simulates gravity through graviton particles. Watch materials like sand and water flow toward gravitational wells created by matter clumping together, forming natural "planets" and discovering Lagrange points in the curvature.
+A falling-sand automata with a graviton spacetime layer — matter clumps
+into planets and hides Lagrange points in the curvature.
+
+[![Documentation Status](https://readthedocs.org/projects/sand-game-with-n-body-gravity/badge/?version=latest)](https://sand-game-with-n-body-gravity.readthedocs.io/en/latest/)
+
+Status: experimental · the learning Rust sandbox — gravitons included
 
 ## Features
 
